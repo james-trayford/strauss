@@ -343,6 +343,10 @@ class Source:
       nan_mask (:obj:`ndarray` or :obj:`list(ndarray)`): boolean, True
         where any mapped quantity was non-finite and its value has been
         interpolated. Set by :meth:`apply_mapping_functions`.
+      merged (:obj:`ndarray` or None): for events thinned by a
+        higher-level interface (e.g. `max_notes_per_sec` in
+        `AudioFigure`), the number of input events each source
+        represents, or None where nothing was merged.
 
     Raises:
     	UnrecognisedProperty: if `mapped_quantities` entry not in `mappable`.
@@ -391,6 +395,9 @@ class Source:
 
         # names are generated from n_sources on demand, until set
         self._names = None
+
+        # how many input events each source stands for, where merged
+        self.merged = None
 
         # units to report spatial angles in, degrees unless asked otherwise
         self.table_angle_unit = None
@@ -574,6 +581,8 @@ class Source:
         # name, as they do for the events thinned by 'max_notes_per_sec'
         if self._names is not None:
             self._names = [n for n, k in zip(self._names, keep) if k]
+        if self.merged is not None:
+            self.merged = np.asarray(self.merged)[keep]
 
         self.n_sources = int(keep.sum())
 

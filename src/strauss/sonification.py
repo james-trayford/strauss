@@ -494,7 +494,7 @@ class Sonification:
         return float(abs(np.diff(lims)[0]))
 
     def _round_numbers(self, table):
-        """Round a table's numbers to what is worth reading.
+        """Round a table's numbers for readability.
 
         Each column is rounded to the decimal places that resolve its
         range into a thousand steps, so that a column of angles in
@@ -510,8 +510,9 @@ class Sonification:
           table (:obj:`pandas.DataFrame`): the same table, rounded
         """
         for name in table.columns:
-            # Avoid rounding booleans to e.g. 1.0
-            if pd.api.types.is_bool_dtype(table[name]):
+            # Avoid rounding booleans or counts to e.g. 1.0
+            if (pd.api.types.is_bool_dtype(table[name])
+                    or pd.api.types.is_integer_dtype(table[name])):
                 continue
             if not pd.api.types.is_numeric_dtype(table[name]):
                 continue
@@ -594,7 +595,12 @@ class Sonification:
           ones whatever their names, and the frequency of each row's
           note in Hz is kept in the table's `attrs['note_frequency']`.
           For a :class:`~strauss.generator.Sampler`, a `sample` column
-          names the sample each row sounds, by its alias.
+          names the sample each row sounds, by its alias. A `missing`
+          column flags events using interpolated values (see
+          `handle_nans`), and a `merged` column gives the number of
+          input events each row was merged from by `max_notes_per_sec`,
+          its values then aggregated over them (see `merge_mode`). Each
+          appears only where some event needs it.
 
         Args:
           include_input (`optional`, :obj:`bool`): if True, also give the
@@ -630,6 +636,11 @@ class Sonification:
         # flag the events sounding using interpolated values
         if (self.sources.nan_mask is not None) and np.any(self.sources.nan_mask):
             table['missing'] = np.asarray(self.sources.nan_mask, dtype=bool)
+
+        # flag events standing for several input events, whose values are
+        # aggregated over them (see `merge_mode`)
+        if getattr(self.sources, 'merged', None) is not None:
+            table['merged'] = np.asarray(self.sources.merged, dtype=int)
 
         for key in self.sources.mapped_quantities:
             if self.sources.origin.get(key, 'mapped') != 'mapped':

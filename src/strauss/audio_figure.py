@@ -330,6 +330,7 @@ class AudioFigure:
             raise ValueError(f"angle_unit '{angle_unit}' is not recognised, "
                              f"choose from {list(sources.angle_unit_maxs)}.")
 
+        clusters = None
         if (style.sources.lower() == 'events') and style.max_notes_per_sec:
             # names are given per input event, so must be downsampled too
             if (source_names is not None) and (len(source_names) != len(args[0])):
@@ -487,6 +488,9 @@ class AudioFigure:
         # name the sources, now that we know how many there are
         if source_names is not None:
             _sources.names = source_names
+        # record how many input events each was merged from, if any were
+        if (clusters is not None) and (np.max(clusters['size']) > 1):
+            _sources.merged = np.asarray(clusters['size'])
         _sources.apply_mapping_functions(map_funcs=mapping_functions, map_lims=in_lims,
                                          param_lims=out_lims, angle_unit=angle_unit)
 

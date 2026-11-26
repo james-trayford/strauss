@@ -101,6 +101,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   differ slightly as it uses `espeak-ng`. Also available as `pip install strauss[kokoro-onnx]`.
 - `AudioFigure.hear()` and top-level `strauss.hear()` play the mixed figure directly to the
   sound device, rendering first if needed, so the mix can be heard outside a notebook.
+- Event tables gain a `merged` column where `max_notes_per_sec` merged events, giving
+  the number of input events behind each row, whose values are aggregated over them.
 
 ### Changed
 
