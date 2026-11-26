@@ -9,7 +9,7 @@ __version__ = "1.0.3"
 
 _current_figure = ContextVar('current_figure', default=None)
 
-def _get_current_figure(system='stereo'):
+def _get_current_figure(system='stereo', panning=None):
     """
     Get the current AudioFigure object, or create one if there isn't one.
 
@@ -20,13 +20,13 @@ def _get_current_figure(system='stereo'):
     fig = _current_figure.get()
 
     if fig is None:
-        fig = AudioFigure(system=system)
+        fig = AudioFigure(system=system, panning=panning)
         _current_figure.set(fig)
 
     return fig
 
-def sonify(*args, channels='stereo', **kwargs):
-    fig = _get_current_figure(system=channels)
+def sonify(*args, channels='stereo', panning=None, **kwargs):
+    fig = _get_current_figure(system=channels, panning=panning)
     return fig.sonify(*args, **kwargs)
 
 def close():
@@ -37,6 +37,11 @@ def display():
     fig.render()
     return fig.notebook_display(True)
     
+def hear():
+    """Play the current figure's mix directly to the sound device."""
+    fig = _get_current_figure()
+    fig.hear()
+
 def list_sonifications():
     fig = _get_current_figure()
     fig.list_sonifications()
@@ -60,3 +65,11 @@ def get_table(name=None, source=None, include_input=False):
 def list_tables():
     fig = _get_current_figure()
     fig.list_tables()
+
+def plot_mapping(name=None, **kwargs):
+    fig = _get_current_figure()
+    return fig.plot_mapping(name, **kwargs)
+
+def animate_mapping(name=None, **kwargs):
+    fig = _get_current_figure()
+    return fig.animate_mapping(name, **kwargs)
