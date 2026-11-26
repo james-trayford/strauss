@@ -147,7 +147,7 @@ class mic:
         # iem/projects/2011/ambisonics11_nachbar_zotter_sontacchi_deleflie.pdf,
         # equation 3)
         fctrl = factorial
-        normSN3D = np.sqrt((2-(0**mabs)/4*np.pi) * fctrl(l-mabs)/fctrl(l+mabs))
+        normSN3D = np.sqrt((2 - 0**mabs) * fctrl(l-mabs)/fctrl(l+mabs))
 
         # trig function to use, dependent on sense of m (see ref eq 2)
         if m < 0:
