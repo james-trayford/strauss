@@ -98,16 +98,13 @@ for i in range(2):
     #set up spectralizer generator
     generator = Spectralizer()
 
-    # Lets pick the mapping frequency range for the spectrum...
-    generator.modify_preset({'min_freq':100, 'max_freq':1000})
+    # Lets pick the mapping frequency range for the spectrum, and an envelope
+    # to fade in over 0.5 s then out over 9 s (A & D in seconds, S from 0-1)
+    generator.modify_preset({'min_freq':100, 'max_freq':1000,
+                             'volume_envelope': {'A':0.5, 'D':9., 'S':0.}})
 
-    s = np.zeros(spec1.size)
-    s[-1] = 1
-    # set up spectrum and choose some envelope parameters for fade-in and fade-out
-    data = {'spectrum':[spectra[i]], 'pitch':[1],
-            'volume_envelope/D':[0.9], 
-            'volume_envelope/S':[0.], 
-            'volume_envelope/A':[0.05]}
+    # set up spectrum
+    data = {'spectrum':[spectra[i]]}
     
     # again, use maximal range for the mapped parameters
     lims = {'spectrum': ('0%','100%')}
@@ -183,7 +180,7 @@ generator = Spectralizer()
 generator.modify_preset({'min_freq':20, 'max_freq':10000})
 
 # set up spectrum
-data = {'spectrum':[spec_stack], 'pitch':[1]}
+data = {'spectrum':[spec_stack]}
 
 # again, use maximal range for the mapped parameters
 lims = {'spectrum': ('0%','100%')}

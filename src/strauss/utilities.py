@@ -20,6 +20,7 @@ import tempfile
 import warnings
 from matplotlib.ticker import Locator, MaxNLocator
 
+INTMAX32 = pow(2, 31) - 1
 
 # Some utility classes (these may graduate to somewhere else eventually)
 
@@ -304,6 +305,9 @@ def rescale_values(x, oldlims, newlims):
     """
     Rescale x values defined by limits oldlims to new limits newlims
 
+    Values are clipped by `oldlims`. Where `oldlims` are equal,
+    instead take the midpoint of the new range.
+
     Args:
       x (array-like): Array of input values
       oldlims (:obj:`tuple`): tuple representing the original limits
@@ -315,12 +319,11 @@ def rescale_values(x, oldlims, newlims):
     """
     olo, ohi = oldlims
     nlo, nhi = newlims
-    if np.size(x) == 1:
-        olo, ohi = (0,1)
-    if (ohi == olo):
-        return np.ones(np.size(x))*nlo
-    else:
-        descale = np.clip((x - olo) / (ohi-olo), 0 , 1)
+    if ohi == olo:
+        # no extended range to rescale by (e.g. every value is the same)
+        # so just take middle of new range
+        return np.full(np.shape(x), 0.5*(nlo + nhi))
+    descale = np.clip((x - olo) / (ohi-olo), 0 , 1)
     return (nhi-nlo)*descale + nlo
     
 def resample(rate_in, samprate, wavobj):
@@ -619,6 +622,26 @@ def ffmpeg_layout(setup):
     """
     return setup if setup in ('5.1', '7.1') else None
 
+
+def peak_to_int32(samples):
+    """Scale audio so highest amplitude hits `int32` max range
+
+    Use this as a starting point for all generated sonifications
+    to allow simpler renormalisation via `master_volume`.
+
+    Args:
+      samples (:obj:`numpy.ndarray`): audio samples of any scale, with
+        shape (number of samples, number of channels)
+
+    Returns:
+      samples (:obj:`numpy.ndarray`): `int32` samples, whose largest
+        absolute value is `2**31-1`, or all zero for silent input
+    """
+    samples = np.asarray(samples, dtype=float)
+    peak = np.abs(samples).max() if samples.size else 0.
+    if not peak > 0:
+        return np.zeros(samples.shape, dtype=np.int32)
+    return np.round(samples * (INTMAX32/peak)).astype(np.int32)
 
 def write_audio(fname, samprate, samples, layout=None, master_volume=1.):
     """Write rendered audio samples out to a file

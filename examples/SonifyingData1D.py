@@ -74,8 +74,7 @@ print("\nExample 1: Pitch Mapping...")
 notes = [["A2"]]
 score =  Score(notes, length)
 
-data = {'pitch':1.,
-        'time_evo':x,
+data = {'time_evo':x,
         'azimuth':(x*0.5+0.25) % 1,
         'polar':0.5,
         'pitch_shift':y**0.7}
@@ -97,8 +96,7 @@ print("Example 2: Volume Mapping...")
 notes = [["A2"]]
 score =  Score(notes, length)
 
-data = {'pitch':1.,
-        'time_evo':x,
+data = {'time_evo':x,
         'azimuth':(x*0.5+0.25) % 1,
         'polar':0.5,
         'volume':y**0.7}

@@ -21,7 +21,7 @@ from .sources import (Events, Objects, spatial_angles, display_name,
                       param_converters, param_lim_dict)
 from .utilities import decimals_for_range
 from .utilities import const_or_evo, nested_dict_idx_reassign, apply_fades, rescale_values, NoSoundDevice, is_notebook
-from .utilities import write_audio, ffmpeg_layout, parse_level
+from .utilities import write_audio, ffmpeg_layout, parse_level, peak_to_int32
 from . import plotting
 from .tts_caption import render_caption
 import numpy as np
@@ -250,7 +250,9 @@ class Sonification:
         cbin = np.clip(cbin-1, 0, self.score.nchords-1)
 
         # pitch rank of each source divided by the number of sources
-        pitch = np.asarray(self.sources.mapping['pitch'])
+        # without a pitch mapping, every source plays the lowest note
+        pitch = np.asarray(self.sources.mapping.get(
+            'pitch', np.zeros(self.sources.n_sources)), dtype=float)
         pitchfrac = np.empty_like(pitch)
         if self.score.pitch_binning == 'adaptive' and np.unique(pitch).size > 1:
             idxs = np.argsort(pitch)
@@ -1023,7 +1025,7 @@ class Sonification:
         master_volume = parse_level(master_volume)
 
         if len(self.out_channels) > 2:
-            print("Warning: sonification has > 2 channels, only first 2 will be used. See 'save_combined' method.")
+            print("Warning: sonification has > 2 channels, only first 2 will be used. Use the 'save' method instead.")
 
             
         # first pass - find max amplitude value to normalise output
@@ -1035,7 +1037,7 @@ class Sonification:
                 abs(self.out_channels[str(c)].values.max()),
                 abs(self.out_channels[str(c)].values.min()),
                 vmax
-            ) / master_volume
+            )
             
             # combine caption + sonification streams at display time
             channel_values = np.concatenate([self.out_channels[str(c)].values,
@@ -1043,6 +1045,8 @@ class Sonification:
             
             channels.append(channel_values)
 
+        # master_volume applies once, to the loudest peak of all channels
+        vmax /= master_volume
         wav.write(fname,
                   np.column_stack(channels),
                   self.samprate, 
@@ -1054,7 +1058,11 @@ class Sonification:
 
     def save_combined(self, fname, ffmpeg_output=False, master_volume=1.):
         """ Save render as a combined multi-channel wav file 
-        
+
+        .. deprecated:: 1.5
+           Use :meth:`save`, which handles all audio setups, converting
+           file types and surround formats with ffmpeg where available.
+
         Can use this function to save sonification of any audio_setup,
         using ffmpeg processing, and unscrampling to the correct
         channel order.
@@ -1067,6 +1075,10 @@ class Sonification:
             largest volume peak, from 0-1, or a level in decibels as a
             string, e.g. :obj:`'-6 dB'`
         """
+        warnings.warn("Sonification.save_combined is deprecated and will be "
+                      "removed in a future release. Use Sonification.save, "
+                      "which handles every audio setup.",
+                      DeprecationWarning, stacklevel=2)
         master_volume = parse_level(master_volume)
 
         # setup list to house wav stream data 
@@ -1079,8 +1091,10 @@ class Sonification:
                 abs(self.out_channels[str(c)].values.max()),
                 abs(self.out_channels[str(c)].values.min()),
                 vmax
-            ) / master_volume
-            
+            )
+        # master_volume applies once, to the loudest peak of all channels
+        vmax /= master_volume
+
         print("Creating temporary .wav files...")
 
         # combine caption + sonification streams at display time
@@ -1133,40 +1147,10 @@ class Sonification:
           * Raise `scipy` issue if common 24-bit WAV can be supported
         """
 
-        channels = []
-        vmax = 0.
+        # the loudest peak, over all channels and ticks, sits at full
+        # scale, and master_volume then sets it below that on writing
+        chans = peak_to_int32(self._make_out_array(embed_caption=embed_caption))
 
-        has_ticks = hasattr(self, 'tick_channels')
-
-        # first pass - find max amplitude value to normalise output
-        for c in range(len(self.out_channels)):
-                
-            channel_values = np.concatenate(int(embed_caption)*[self.caption_channels[str(c)].values,]+
-                                            [apply_fades(self.out_channels[str(c)].values,
-                                                         self.out_channels['0'].samprate,
-                                                         fdur=self.declick_time)])
-            channels.append(channel_values)
-            vmax = max(
-                abs(channels[c].max()),
-                abs(channels[c].min()),
-                vmax
-            ) * 1.05
-
-        # normalisation for conversion to int32 bitdepth wav, the
-        # master_volume is applied on writing
-        norm = (pow(2, 31)-1) / vmax
-
-        # setup array to house wav stream data 
-        chans = np.zeros((channels[0].size, len(channels)), dtype="int32")
-        
-        # normalise and collect channels into a list
-        for c in range(len(self.out_channels)):
-            signal = channels[c]*norm
-            if has_ticks:
-                # add the ticks
-                signal += self.tick_channels[str(c)].values*norm*self.tick_vol
-            chans[:,c] = (signal).astype("int32")
-            
         # finally combine and write out file
         write_audio(fname, self.samprate, chans,
                     layout=ffmpeg_layout(self.channels.setup),
@@ -1201,7 +1185,8 @@ class Sonification:
                 abs(channels[c].max()),
                 abs(channels[c].min()),
                 vmax
-            ) * 1.05
+            )
+        vmax *= 1.05
         
         if show_waveform:
             for i in range(len(self.out_channels)):
@@ -1252,7 +1237,8 @@ class Sonification:
                 abs(channels[c].max()),
                 abs(channels[c].min()),
                 vmax
-            ) * 1.05
+            )
+        vmax *= 1.05
                 
         if len(self.channels.labels) == 1:             
             # we have used 48000 Hz everywhere above as standard, but to quickly hear the sonification sped up / slowed down,
@@ -1307,37 +1293,44 @@ class Sonification:
             self.loop_channels[str(c)].values[:buffsize] *= ramp[:-1]
             self.loop_channels[str(c)].values[:buffsize] += ramp[::-1][:-1] * self.out_channels[str(c)].values[-buffsize:]
             
-    def _make_out_array(self, master_volume=1., embed_caption=True):
+    def _make_out_array(self, embed_caption=True):
+        """Mix the rendered channels into one array for output
+
+        Joins the caption (if embedded) to the faded sonification
+        audio, and adds any ticks, at `tick_vol` relative to the loudest
+        peak of the amplitude.
+
+        Args:
+          embed_caption (:obj:`bool`) Whether or not to embed caption
+            at the start of the output audio
+
+        Returns:
+          chans (:obj:`numpy.ndarray`): float audio of shape (number of
+            samples, number of channels), its loudest peak at 1, or all
+            zero if silent
+        """
         channels = []
-        vmax = 0.
-
-        has_ticks = hasattr(self, 'tick_channels')
-
-        # first pass - find max amplitude value to normalise output
         for c in range(len(self.out_channels)):
-                
-            channel_values = np.concatenate(int(embed_caption)*[self.caption_channels[str(c)].values,]+
-                                            [apply_fades(self.out_channels[str(c)].values,
-                                                         self.out_channels['0'].samprate,
-                                                         fdur=self.declick_time)])
-            channels.append(channel_values)
-            vmax = max(
-                abs(channels[c].max()),
-                abs(channels[c].min()),
-                vmax
-            ) * 1.05
+            channels.append(np.concatenate(
+                int(embed_caption)*[self.caption_channels[str(c)].values,] +
+                [apply_fades(self.out_channels[str(c)].values,
+                             self.out_channels['0'].samprate,
+                             fdur=self.declick_time)]))
+        chans = np.column_stack(channels).astype(float)
 
-        # normalisation for conversion to int32 bitdepth wav
-        norm = master_volume * (pow(2, 31)-1) / vmax
+        # highest peak across channels
+        vmax = np.abs(chans).max()
+        if vmax > 0:
+            chans /= vmax
 
-        # setup array to house wav stream data 
-        chans = np.zeros((channels[0].size, len(channels)))
-        
-        # normalise and collect channels into a list
-        for c in range(len(self.out_channels)):
-            signal = channels[c]*norm
-            if has_ticks:
-                # add the ticks
-                signal += self.tick_channels[str(c)].values*norm*self.tick_vol
-            chans[:,c] = (signal)
+        if hasattr(self, 'tick_channels'):
+            # ticks follow any caption, so they line up with the end
+            for c in range(chans.shape[1]):
+                ticks = self.tick_channels[str(c)].values*self.tick_vol
+                chans[-ticks.size:, c] += ticks
+
+        # ticks can add to the peak, so bring it back to 1
+        vmax = np.abs(chans).max()
+        if vmax > 0:
+            chans /= vmax
         return chans

@@ -110,6 +110,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   voice at render time, so `set_engine()` after import takes effect. The default voice
   for `kokoro` and `kokoro-onnx` is `bf_emma`.
 
+### Deprecated
+
+- `Sonification.save_combined`, superseded by `save`, which handles all setups.
+
 ### Removed
 
 - The `coqui-tts` text-to-speech engine, its `[coqui]` extra and
@@ -118,6 +122,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixes
 
 - Bug in normalisation for ambiX, now obey correct convention to avoid clipping in some scenarios
+- Headroom no longer grows with the number of channels. Now loudest peak normed to
+  `master_volume` (full scale by default). Ticks also count towards the peak.
+- A single mapped or fixed value now respects its limits. It was read as a fraction
+  of the parameter's range whatever its `map_lims`, so e.g. a `fix_pitch_lfo/freq` of
+  `2` gave 12 Hz with one source but 2 Hz with three. A mapped quantity with
+  zero range (a constant column, or a lone source) now maps to the middle of the
+  parameter's range rather than the bottom, with a warning. Without a `pitch`
+  mapping, every source plays the lowest note of the chord.
 - filter `Speech` to avoid DC-term-like offsets on `kokoro-onnx`.`kokoro`-like audio is now high-pass filtered at 30 Hz, and `Speech` applies 5 ms fades at sample ends.
 - `Sonification.hear()` plays to a mono output device (e.g. 'Microsoft Teams Audio', the
   default output during a Teams call) by mixing down, where it raised PortAudio's

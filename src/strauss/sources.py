@@ -695,7 +695,8 @@ class Source:
             mapvals = np.asarray(mapvals, dtype=float)
             # Rescale to the parameter's `plim` limits
             if hi == lo:
-                return np.full(mapvals.shape, float(plo))
+                # use the middle of the parameter range if all values the same
+                return np.full(mapvals.shape, 0.5*(plo + phi))
             descale = np.clip((mapvals - lo) / (hi - lo), 0, 1)
             return (phi - plo)*descale + plo
 
@@ -972,6 +973,14 @@ class Source:
                               "missing every value are silent in 'silent' "
                               "mode.", stacklevel=2)
                 mapvals = _replace_nonfinite(mapvals, 0.5*(lims[0] + lims[1]))
+            elif lims[0] == lims[1] and self.origin.get(key) == 'mapped':
+                # e.g. a constant column, or a single event, whose percentile
+                # limits collapse to a single value
+                warnings.warn(f"Mapped quantity '{key}' takes the single value "
+                              f"{lims[0]:g}, leaving no range to map from, so it "
+                              f"is mapped to the middle of its {tuple(plims)} "
+                              "range. Give an input range to place it, or fix "
+                              "the parameter instead.", stacklevel=2)
 
             # lets store the limits from input for later conversion
             self.lims[key] = lims

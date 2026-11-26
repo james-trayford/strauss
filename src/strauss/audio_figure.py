@@ -31,7 +31,7 @@ from . import channels
 from .stream import Stream
 from .channels import audio_channels
 from .utilities import const_or_evo, nested_dict_idx_reassign, apply_fades, rescale_values, NoSoundDevice, is_notebook
-from .utilities import write_audio, ffmpeg_layout
+from .utilities import write_audio, ffmpeg_layout, peak_to_int32
 from .tts_caption import render_caption
 from scipy.io import wavfile
 import IPython.display as ipd
@@ -429,9 +429,13 @@ class AudioFigure:
                     # Use a list of arrays for Objects
                     map_data[k] = [map_data[k]]*nnote
                 map_data['pitch'] = list(range(nnote))
-            
+                # each object plays its own note, the first at the bottom
+                in_lims['pitch'] = (0, max(nnote-1, 1))
+
             else:  # Events
                 map_data["pitch"] = np.zeros(len(map_data[to_map[0]]))
+                # every event plays the bottom note
+                in_lims['pitch'] = (0, 1)
         
         # we now iterate through style fixed values
         for mapping in fixed_maps:
@@ -914,11 +918,9 @@ class AudioFigure:
                 aligned_audio = self._align_audio(track_audio, self.channels.Nmics, n_samples)
                 self.master_audio += aligned_audio
 
-        # 6. Apply clipping protection
-        # self._apply_normalization(normalize)
+
         self.vmax = abs(self.master_audio).max()
-        self.master_audio *= (pow(2, 31)-1)/self.vmax
-        self.master_audio = self.master_audio.astype('int32')
+        self.master_audio = peak_to_int32(self.master_audio)
         self.is_rendered = True
         
     def notebook_display(self, show_waveform=True):
