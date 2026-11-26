@@ -106,13 +106,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A custom channel layout can be given as a dict in place of the setup name, to `audio_channels`
   (`setup`), `Sonification` (`audio_setup`), `AudioFigure` (`system`) and `strauss.sonify`
   (`channels`). `setup='custom'` with `custom_setup` still works for `audio_channels`.
-- `panning` on `AudioFigure`, `Sonification` and `strauss.sonify`, passed on to
-  `audio_channels`, to choose the panning law without building the channels by hand.
+- `surround_mixing` on `audio_channels`, `AudioFigure`, `Sonification` and `strauss.sonify`,
+  choosing how sources are mixed between the channels of `'5.1'`, `'7.1'` and custom setups:
+  `'vbap'` (pairwise panning, the default) or `'cardioid'` (as before v1.5). Other setups
+  ignore it, with a warning.
 
 ### Changed
 
-- `Sonification.hear()` plays the same mix as `save`, with fades and any ticks, and raises
-  a clear `RuntimeError` before `render()` instead of an `AttributeError`.
+- `Sonification.hear()` plays the same mix as `save`, with fades and any ticks, rendering
+  first if needed.
 - `animate_mapping` and waveform panels render the sonification first if needed, so a video
   can be written, or a waveform drawn, straight after `sonify`. `Sonification.is_rendered`
   says whether it has been.

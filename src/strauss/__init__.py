@@ -9,7 +9,7 @@ __version__ = "1.0.3"
 
 _current_figure = ContextVar('current_figure', default=None)
 
-def _get_current_figure(system='stereo', panning=None):
+def _get_current_figure(system='stereo', surround_mixing=None):
     """
     Get the current AudioFigure object, or create one if there isn't one.
 
@@ -20,13 +20,13 @@ def _get_current_figure(system='stereo', panning=None):
     fig = _current_figure.get()
 
     if fig is None:
-        fig = AudioFigure(system=system, panning=panning)
+        fig = AudioFigure(system=system, surround_mixing=surround_mixing)
         _current_figure.set(fig)
 
     return fig
 
-def sonify(*args, channels='stereo', panning=None, **kwargs):
-    fig = _get_current_figure(system=channels, panning=panning)
+def sonify(*args, channels='stereo', surround_mixing=None, **kwargs):
+    fig = _get_current_figure(system=channels, surround_mixing=surround_mixing)
     return fig.sonify(*args, **kwargs)
 
 def close():

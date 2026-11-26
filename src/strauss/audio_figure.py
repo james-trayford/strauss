@@ -144,15 +144,16 @@ class AudioFigure:
       system (:obj:`str` or :obj:`dict`): the audio setup, as for
         :class:`~strauss.channels.audio_channels` (e.g. :obj:`'stereo'`,
         :obj:`'5.1'` or :obj:`'ambiX1'`), or a dict of custom channels
-      panning (:obj:`str`): panning law of the system's directional
-        channels, :obj:`'vbap'` or :obj:`'cardioid'`, overriding the
-        system's default
+      surround_mixing (:obj:`str`): how sources are mixed between the
+        channels of a surround or custom system, :obj:`'vbap'` (the
+        default) or :obj:`'cardioid'`, as for
+        :class:`~strauss.channels.audio_channels`
     """
-    def __init__(self, samprate=48000, system="stereo", panning=None):
+    def __init__(self, samprate=48000, system="stereo", surround_mixing=None):
         self.length = None             # Master duration in seconds
         self.samprate = samprate         # Master sampling rate
         self.system = system             # Master channel format (mono/stereo/etc.)
-        self.panning = panning
+        self.surround_mixing = surround_mixing
         
         self.figure_hashes = {}
         self.style_cycle_index = 0
@@ -541,7 +542,7 @@ class AudioFigure:
             sources=_sources,
             generator=_generator,
             audio_setup=self.system,
-            panning=self.panning,
+            surround_mixing=self.surround_mixing,
             caption=sonpars["caption"],
             samprate=_generator.samprate, # Use generator's samprate for consistency
             handle_nans=handle_nans,
@@ -813,7 +814,7 @@ class AudioFigure:
             self.length = soni.score.length
 
             self.channels = channels.audio_channels(setup=self.system,
-                                                    panning=self.panning)
+                                                    surround_mixing=self.surround_mixing)
 
             self.channel_arrays = {}
 

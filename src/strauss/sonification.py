@@ -63,7 +63,7 @@ class Sonification:
     """
     def __init__(self, score, sources, generator, audio_setup='stereo',
                  caption=None, samprate=48000, declick_time=0.03,
-                 ttsmodel=None, handle_nans=None, panning=None):
+                 ttsmodel=None, handle_nans=None, surround_mixing=None):
         """
         Args:
          score (:class:`~strauss.score.Score`): Sonification :obj:`Score`
@@ -94,9 +94,10 @@ class Sonification:
           given, which is where the data itself is handled - see the
           `handle_nans` argument of
           :meth:`~strauss.sources.Source.__init__`.
-         panning (:obj:`str`) panning law of the setup's directional
-          channels, :obj:`'vbap'` or :obj:`'cardioid'`, overriding the
-          setup's default, as for :class:`~strauss.channels.audio_channels`
+         surround_mixing (:obj:`str`) how sources are mixed between the
+          channels of a surround or custom setup, :obj:`'vbap'` (the
+          default) or :obj:`'cardioid'`, as for
+          :class:`~strauss.channels.audio_channels`
         """
 
         # sampling rate in Hz
@@ -180,7 +181,7 @@ class Sonification:
                           "to the Sources too for correct behaviour.")
 
         # set up the audio channel routing for the sonification
-        self.channels = audio_channels(setup=audio_setup, panning=panning)
+        self.channels = audio_channels(setup=audio_setup, surround_mixing=surround_mixing)
 
         # check Generator and Sonification sampling rates match...
         if self.samprate != self.generator.samprate:
@@ -1239,13 +1240,10 @@ class Sonification:
         sonification, with any caption and ticks, to the sound device
         directly (speakers, headphones, etc.) via the underlying
         ``PortAudio`` C-library. Currently only supports up to stereo.
-
-        Raises:
-          RuntimeError: if the sonification has not been rendered
+        The sonification is rendered first if needed.
         """
         if not self.is_rendered:
-            raise RuntimeError("Nothing to play yet: call render() before "
-                               "hear().")
+            self.render()
         play_audio(self._make_out_array(), self.samprate)
 
     def _make_seamless(self, overlap_dur=0.05):
