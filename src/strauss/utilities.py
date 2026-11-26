@@ -44,6 +44,60 @@ class NoSoundDevice:
         """
         raise self.err
 
+try:
+    import sounddevice as sd
+except (OSError, ModuleNotFoundError) as sderr:
+    sd = NoSoundDevice(sderr)
+
+def play_audio(samples, samprate, label="Sonification"):
+    """Play audio to the default sound output device
+
+    Streams up to two channels via ``sounddevice`` (and the underlying
+    ``PortAudio`` C-library), blocking until playback ends. A mono
+    input is played on both channels, any channels after the first two
+    are dropped, and the result is mixed down for a mono output device
+    (e.g. a call app's virtual device, such as 'Microsoft Teams Audio').
+    Failures to play are reported rather than raised.
+
+    Args:
+      samples (:obj:`numpy.ndarray`): audio of shape (number of
+        samples, number of channels), or 1D for mono, peaking at 1
+      samprate (:obj:`int`): sample rate in Hz
+      label (:obj:`str`): what is playing, for the playback message
+    """
+    samples = np.asarray(samples, dtype=float)
+    if samples.ndim == 1:
+        samples = samples[:, None]
+    if samples.shape[1] > 2:
+        print("Warning: for more than two channels, only the first two "
+              "are played, as left and right.")
+    out = np.column_stack([samples[:, 0]]*2) if samples.shape[1] == 1 \
+        else samples[:, :2]
+
+    # play no more channels than the output device takes
+    try:
+        device = sd.query_devices(kind='output')
+    except Exception:
+        device = None
+    if device is not None and device['max_output_channels'] == 1:
+        out = out.mean(axis=1, keepdims=True)
+
+    print(f"Playing {label} ({int(np.round(out.shape[0]/samprate))} s): ")
+    try:
+        sd.play(out, samprate, blocking=1)
+    except getattr(sd, 'PortAudioError', ()) as error:
+        # PortAudio is there, but the device won't take the audio
+        name = device['name'] if device is not None else 'default'
+        print(f"Couldn't play to the '{name}' output device: {error}\n"
+              "Try another output device, or save the audio with `save`.")
+    except (OSError, ModuleNotFoundError) as error:
+        print(error)
+        print("Playback requires the PortAudio C-library. This may be missing "
+              "from your system or \nunsupported in this context. This should "
+              "be installed by pip on Windows and OSX automatically with the \n"
+              "sounddevice library, but on Linux you may need to install "
+              "manually using e.g.:\n\t 'sudo apt-get install libportaudio2.'\n")
+
 class Equaliser:
     def __init__(self):
 

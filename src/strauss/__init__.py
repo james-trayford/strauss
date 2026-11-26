@@ -37,6 +37,11 @@ def display():
     fig.render()
     return fig.notebook_display(True)
     
+def hear():
+    """Play the current figure's mix directly to the sound device."""
+    fig = _get_current_figure()
+    fig.hear()
+
 def list_sonifications():
     fig = _get_current_figure()
     fig.list_sonifications()

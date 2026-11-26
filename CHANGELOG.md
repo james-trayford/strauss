@@ -99,8 +99,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   without `torch`, preferred after `kokoro` and before `pyttsx3`. Its model files download
   on first render. Japanese and Mandarin voices aren't available, and pronunciation can
   differ slightly as it uses `espeak-ng`. Also available as `pip install strauss[kokoro-onnx]`.
+- `AudioFigure.hear()` and top-level `strauss.hear()` play the mixed figure directly to the
+  sound device, rendering first if needed, so the mix can be heard outside a notebook.
 
 ### Changed
+
+- `Sonification.hear()` plays the same mix as `save`, with fades and any ticks, and raises
+  a clear `RuntimeError` before `render()` instead of an `AttributeError`.
 
 - The text-to-speech extra is now `pip install strauss[speech]`, with `[TTS]` and
   `[AI-TTS]` kept as aliases installing exactly the same engines. On Python 3.13 they

@@ -21,7 +21,7 @@ from .sources import (Events, Objects, spatial_angles, display_name,
                       param_converters, param_lim_dict)
 from .utilities import decimals_for_range
 from .utilities import const_or_evo, nested_dict_idx_reassign, apply_fades, rescale_values, NoSoundDevice, is_notebook
-from .utilities import write_audio, ffmpeg_layout, parse_level, peak_to_int32
+from .utilities import write_audio, ffmpeg_layout, parse_level, peak_to_int32, play_audio
 from . import plotting
 from .tts_caption import render_caption
 import numpy as np
@@ -39,10 +39,6 @@ import warnings
 import tempfile
 from pathlib import Path
 import ffmpeg
-try:
-    import sounddevice as sd
-except (OSError, ModuleNotFoundError) as sderr:
-    sd = NoSoundDevice(sderr)
 try:
     if is_notebook:
         from tqdm.notebook import tqdm
@@ -1217,62 +1213,18 @@ class Sonification:
     def hear(self):
         """ Play audio directly to the sound device, for command-line playback.
 
-        If available, use the ``sounddevice`` module to stream the sonification to
-        the sound device directly (speakers, headphones, etc.) via the underlying
-        ``PortAudio`` C-library. if unavaialable, raise error.
+        If available, use the ``sounddevice`` module to stream the
+        sonification, with any caption and ticks, to the sound device
+        directly (speakers, headphones, etc.) via the underlying
+        ``PortAudio`` C-library. Currently only supports up to stereo.
 
-        Todo:
-          * Add more options to control the streamed audio
+        Raises:
+          RuntimeError: if the sonification has not been rendered
         """
-
-        channels = []
-        vmax = 0.
-        
-        # combine caption + sonification streams at display time
-        for c in range(len(self.out_channels)):
-            channel_values = np.concatenate([self.caption_channels[str(c)].values,
-                                             self.out_channels[str(c)].values])   
-            channels.append(channel_values)
-            vmax = max(
-                abs(channels[c].max()),
-                abs(channels[c].min()),
-                vmax
-            )
-        vmax *= 1.05
-                
-        if len(self.channels.labels) == 1:             
-            # we have used 48000 Hz everywhere above as standard, but to quickly hear the sonification sped up / slowed down,
-            # you can modify the 'rate' argument below (e.g. multiply by 0.5 for half speed, by 2 for double speed, etc)
-            outfmt = np.column_stack(channels*2)/vmax
-        else:
-            outfmt = np.column_stack(channels[:2])/vmax
-
-        # play no more channels than the output device takes: a call
-        # app's virtual device (e.g. 'Microsoft Teams Audio') can be mono
-        try:
-            device = sd.query_devices(kind='output')
-        except Exception:
-            device = None
-        if device is not None and device['max_output_channels'] == 1:
-            outfmt = outfmt.mean(axis=1, keepdims=True)
-
-        dur = int(np.round(outfmt.shape[0]/self.out_channels['0'].samprate))
-        playback_msg = f"Playing Sonification ({dur} s): "
-        print(playback_msg)
-        try:
-            sd.play(outfmt,self.out_channels['0'].samprate,blocking=1)
-        except getattr(sd, 'PortAudioError', ()) as error:
-            # PortAudio is there, but the device won't take the audio
-            name = device['name'] if device is not None else 'default'
-            print(f"Couldn't play to the '{name}' output device: {error}\n"
-                  "Try another output device, or save the audio with "
-                  "Sonification.save().")
-        except OSError as error:
-            print(error) 
-            print("The Sonification.hear() function requires the PortAudio C-library. This may be missing from your system or \n"
-                  "unsupported in this context. This should be installed by pip on Windows and OSx automatically with the \n "
-                  "sounddevice library, but on Linux you may need to install manually using e.g.:\n"
-                  "\t 'sudo apt-get install libportaudio2.'\n")
+        if not hasattr(self, 'caption_channels'):
+            raise RuntimeError("Nothing to play yet: call render() before "
+                               "hear().")
+        play_audio(self._make_out_array(), self.samprate)
 
     def _make_seamless(self, overlap_dur=0.05):
         """ Make a seamlessly looping audio signal.

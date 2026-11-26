@@ -31,7 +31,7 @@ from . import channels
 from .stream import Stream
 from .channels import audio_channels
 from .utilities import const_or_evo, nested_dict_idx_reassign, apply_fades, rescale_values, NoSoundDevice, is_notebook
-from .utilities import write_audio, ffmpeg_layout, peak_to_int32
+from .utilities import write_audio, ffmpeg_layout, peak_to_int32, play_audio, INTMAX32
 from .tts_caption import render_caption
 from scipy.io import wavfile
 import IPython.display as ipd
@@ -429,12 +429,12 @@ class AudioFigure:
                     # Use a list of arrays for Objects
                     map_data[k] = [map_data[k]]*nnote
                 map_data['pitch'] = list(range(nnote))
-                # each object plays its own note, the first at the bottom
+                # Without pitch, pitches are mapped in input order
                 in_lims['pitch'] = (0, max(nnote-1, 1))
 
             else:  # Events
                 map_data["pitch"] = np.zeros(len(map_data[to_map[0]]))
-                # every event plays the bottom note
+                # every event plays the bottom note by default
                 in_lims['pitch'] = (0, 1)
         
         # we now iterate through style fixed values
@@ -939,6 +939,19 @@ class AudioFigure:
             for c in range(outfmt.shape[0]):
                 outfmt[c] += self.tick_channels['0'].values*self.tick_vol / self.vmax
         ipd.display(ipd.Audio(outfmt.T,rate=self.samprate, autoplay=False))
+
+    def hear(self):
+        """ Play the mixed audio figure directly to the sound device
+
+        For playback outside a notebook. Renders first if the figure
+        has not been rendered already, then streams the mix to the
+        default sound output (speakers, headphones, etc.) via
+        ``sounddevice``. Only the first two channels are played.
+        """
+        if not self.is_rendered:
+            self.render()
+        play_audio(self.master_audio / INTMAX32, self.samprate,
+                   label="AudioFigure")
 
     def save(self, fname, master_volume=1.):
         """ Save the mixed audio figure to a file
