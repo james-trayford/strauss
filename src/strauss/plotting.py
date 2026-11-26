@@ -855,9 +855,9 @@ def animate_mapping(soni, fname=None, fps=30, dpi=100, highlight=0.5,
                     waveform=True, **kwargs):
     """Draw :meth:`strauss.sonification.Sonification.animate_mapping`
     for the sonification `soni`, which documents the arguments."""
-    if fname is not None and not hasattr(soni, 'out_channels'):
-        raise Exception("Render the sonification first, so the video "
-                        "has its audio.")
+    if fname is not None and not soni.is_rendered:
+        # the video carries the sonification's audio
+        soni.render()
 
     # settle the panels before drawing, so the figure is drawn once
     theme = kwargs.get('theme', 'dark')
@@ -1194,6 +1194,9 @@ def _waveform_panel(soni, ax):
       wave (:obj:`tuple`): the line, the scaled audio and its sample
       rate, for the animation to window frame by frame
     """
+    if not soni.is_rendered:
+        # nothing to draw until the audio exists
+        soni.render()
     audio = sum(np.asarray(c.values, dtype=float) for c in soni.out_channels.values())
     samprate = next(iter(soni.out_channels.values())).samprate
     peak = np.abs(audio).max()

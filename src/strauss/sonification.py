@@ -63,7 +63,7 @@ class Sonification:
     """
     def __init__(self, score, sources, generator, audio_setup='stereo',
                  caption=None, samprate=48000, declick_time=0.03,
-                 ttsmodel=None, handle_nans=None):
+                 ttsmodel=None, handle_nans=None, panning=None):
         """
         Args:
          score (:class:`~strauss.score.Score`): Sonification :obj:`Score`
@@ -75,8 +75,9 @@ class Sonification:
     	  :obj:`Generator` child object
     	  (:class:`~strauss.generator.Synthesizer` or
     	  :class:`~strauss.generator.Sampler`)
-         audio_setup (:obj:`str`) The requested audio setup preset to
-    	  pass to :class:`~strauss.channels.audio_channels`
+         audio_setup (:obj:`str` or :obj:`dict`) The requested audio
+          setup preset, or a dict of custom channels, to pass to
+          :class:`~strauss.channels.audio_channels`
          samprate (:obj:`int`) Integer sample rate in samples per second
           (Hz), typically :obj:`44100` or :obj:`48000` for most audio
     	  applications
@@ -93,6 +94,9 @@ class Sonification:
           given, which is where the data itself is handled - see the
           `handle_nans` argument of
           :meth:`~strauss.sources.Source.__init__`.
+         panning (:obj:`str`) panning law of the setup's directional
+          channels, :obj:`'vbap'` or :obj:`'cardioid'`, overriding the
+          setup's default, as for :class:`~strauss.channels.audio_channels`
         """
 
         # sampling rate in Hz
@@ -176,7 +180,7 @@ class Sonification:
                           "to the Sources too for correct behaviour.")
 
         # set up the audio channel routing for the sonification
-        self.channels = audio_channels(setup=audio_setup)
+        self.channels = audio_channels(setup=audio_setup, panning=panning)
 
         # check Generator and Sonification sampling rates match...
         if self.samprate != self.generator.samprate:
@@ -270,6 +274,12 @@ class Sonification:
             notes.append(entry)
 
         return notes, times
+
+    @property
+    def is_rendered(self):
+        """:obj:`bool`: whether :meth:`render` has been run yet"""
+        # the caption streams are set up at the end of rendering
+        return hasattr(self, 'caption_channels')
 
     def render(self, downsamp=1, progress=True):
         """Render the sonification.
@@ -952,7 +962,8 @@ class Sonification:
 
         Provided a filename, the frames are streamed straight to `ffmpeg`
         and written as a video with the rendered audio - nothing is saved
-        in between, so this needs `ffmpeg` and a rendered sonification.
+        in between, so this needs `ffmpeg`. The sonification is rendered
+        first if needed.
         Otherwise a preview animation is returned, and shown if run in a
         notebook environment.
 
@@ -1232,7 +1243,7 @@ class Sonification:
         Raises:
           RuntimeError: if the sonification has not been rendered
         """
-        if not hasattr(self, 'caption_channels'):
+        if not self.is_rendered:
             raise RuntimeError("Nothing to play yet: call render() before "
                                "hear().")
         play_audio(self._make_out_array(), self.samprate)

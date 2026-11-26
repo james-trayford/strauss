@@ -103,11 +103,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sound device, rendering first if needed, so the mix can be heard outside a notebook.
 - Event tables gain a `merged` column where `max_notes_per_sec` merged events, giving
   the number of input events behind each row, whose values are aggregated over them.
+- A custom channel layout can be given as a dict in place of the setup name, to `audio_channels`
+  (`setup`), `Sonification` (`audio_setup`), `AudioFigure` (`system`) and `strauss.sonify`
+  (`channels`). `setup='custom'` with `custom_setup` still works for `audio_channels`.
+- `panning` on `AudioFigure`, `Sonification` and `strauss.sonify`, passed on to
+  `audio_channels`, to choose the panning law without building the channels by hand.
 
 ### Changed
 
 - `Sonification.hear()` plays the same mix as `save`, with fades and any ticks, and raises
   a clear `RuntimeError` before `render()` instead of an `AttributeError`.
+- `animate_mapping` and waveform panels render the sonification first if needed, so a video
+  can be written, or a waveform drawn, straight after `sonify`. `Sonification.is_rendered`
+  says whether it has been.
 
 - The text-to-speech extra is now `pip install strauss[speech]`, with `[TTS]` and
   `[AI-TTS]` kept as aliases installing exactly the same engines. On Python 3.13 they

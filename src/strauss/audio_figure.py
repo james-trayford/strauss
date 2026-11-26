@@ -138,11 +138,21 @@ def arg_hash(arg):
 class AudioFigure:
     """
     A figure-like wrapper to manage, mix, and render multiple STRAUSS sonifications.
+
+    Args:
+      samprate (:obj:`int`): sample rate in Hz
+      system (:obj:`str` or :obj:`dict`): the audio setup, as for
+        :class:`~strauss.channels.audio_channels` (e.g. :obj:`'stereo'`,
+        :obj:`'5.1'` or :obj:`'ambiX1'`), or a dict of custom channels
+      panning (:obj:`str`): panning law of the system's directional
+        channels, :obj:`'vbap'` or :obj:`'cardioid'`, overriding the
+        system's default
     """
-    def __init__(self, samprate=48000, system="stereo"):
+    def __init__(self, samprate=48000, system="stereo", panning=None):
         self.length = None             # Master duration in seconds
         self.samprate = samprate         # Master sampling rate
         self.system = system             # Master channel format (mono/stereo/etc.)
+        self.panning = panning
         
         self.figure_hashes = {}
         self.style_cycle_index = 0
@@ -531,6 +541,7 @@ class AudioFigure:
             sources=_sources,
             generator=_generator,
             audio_setup=self.system,
+            panning=self.panning,
             caption=sonpars["caption"],
             samprate=_generator.samprate, # Use generator's samprate for consistency
             handle_nans=handle_nans,
@@ -750,7 +761,8 @@ class AudioFigure:
             return soni.animate_mapping(fname, fps, dpi, highlight, preview_fps,
                                         max_panels, ffmpeg_output, waveform,
                                         **kwargs)
-        if fname is not None and not self.is_rendered:
+        if (fname is not None or waveform) and not self.is_rendered:
+            # the video and waveform need rendering!
             self.render()
         return plotting.animate_columns(columns, self.length, self.save, fname,
                                         fps, dpi, highlight, preview_fps,
@@ -800,7 +812,8 @@ class AudioFigure:
         if self.length is None:
             self.length = soni.score.length
 
-            self.channels = channels.audio_channels(setup=self.system)
+            self.channels = channels.audio_channels(setup=self.system,
+                                                    panning=self.panning)
 
             self.channel_arrays = {}
 

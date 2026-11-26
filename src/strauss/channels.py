@@ -170,10 +170,12 @@ class audio_channels:
     of :obj:`mic` objects for each output channel.
     
     Args:
-      setup (:obj:`str`): Type of audio setup. Supported options are
-        :obj:`"mono"`, :obj:`"stereo"`, :obj:`"5.1"` and
-        :obj:`"7.1"`, or :obj:`"custom"`. 
-      custom_setup (:obj:`dict`): Dictionary defining a customised
+      setup (:obj:`str` or :obj:`dict`): Type of audio setup. Supported
+        options are :obj:`"mono"`, :obj:`"stereo"`, :obj:`"5.1"`,
+        :obj:`"7.1"` and :obj:`"ambiX<N>"`, or :obj:`"custom"`. A dict
+        is taken as a custom setup, as described for `custom_setup`.
+      custom_setup (:obj:`dict`): With :obj:`setup="custom"`, as an
+        alternative to passing the dict as `setup`. Dictionary defining a customised
     	audio setup, containing keys for :obj:`"azimuths"`, :obj:`"types"`
     	and :obj:`"labels"`, containing lists parameterising the first
     	three arguments of the :class:`mic` object, respectively
@@ -197,6 +199,10 @@ class audio_channels:
     """
 
     def __init__(self, setup="stereo", custom_setup={}, panning=None):
+
+        # a dict describes the channels of a custom setup itself
+        if isinstance(setup, dict):
+            custom_setup, setup = setup, "custom"
 
         ##############################################
         # Channel properties for preset audio setups
