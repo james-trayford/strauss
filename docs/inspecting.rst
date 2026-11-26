@@ -56,7 +56,7 @@ With ``include_input=True``, each parameter also gets a column of the input data
 
 The table format depends on the treatment of sources by the given style. There are two main types:
 
-* **Events**: Where each data point is treated as a discrete, transient event in time. One table is made per sonification, with a row for each event giving its source, time, note, given name, and mapped values. Events that are merged together by ``max_notes_per_sec`` are indicated and show their aggregated properties. Those filled in by ``handle_nans``, are also indicated.
+* **Events**: Where each data point is treated as a discrete, transient event in time. One table is made per sonification, with a row for each event giving its source, time, note, given name, and mapped values. When ``max_notes_per_sec`` merges events together, the ``merged`` column gives the number of input events combined into a sonified event, where values are aggregated beteen them (see ``merge_mode``). When ``handle_nans`` is used to impute missing values, a ``missing`` column flags the events that use them. Each of these columns only appears when some event needs it.
 * **Objects**: One table for each source (such that a sonification can have multiple tables), referenced per ``source`` using its name or index, with a row corresponding to each data point along its evolution. The ``source`` variable can be left out for single-source sonifications.
 
 .. code-block:: python
@@ -111,11 +111,10 @@ Events are drawn as points (to represent their discrete nature) and objects as l
 Animation (provisional)
 ***********************
 
-``animate_mapping`` runs a playhead across the mapping plot as the audio plays. Given a file name, it writes a video with the figure's audio, via ``ffmpeg`` provided it is available. Save or display the figure first, so its audio is rendered (animate mapping should also render the audio if it hasn't been, but this is not yet implemented):
+``animate_mapping`` scans across the mapping plot as the audio plays. Given a file name, it writes a video dubbed with the audio figure's sound, via ``ffmpeg`` (provided it is available). The audio is rendered first if needed:
 
 .. code-block:: python
 
-   strauss.save('mix.wav')
    strauss.animate_mapping(fname='mix.mp4')
 
 Without a file name, this returns a ``matplotlib`` animation to preview the result cheaply. This gets shown in a notebook environment, but will be silent.

@@ -40,13 +40,9 @@ In the command line, or elsewhere, play it directly via the default sound output
 
 .. code-block:: python
 
-   soni = strauss.sonify(x, y)
-   soni.render()
-   soni.hear()
+   strauss.hear()
 
-.. note::
-
-   ``hear`` currently plays one sonification. To hear the mix outside a notebook, save it to a file.
+This plays the figure's full mix, rendering it first if needed. A single sonification can also be played on its own, with ``soni.hear()`` on the sonification returned by ``sonify``.
 
 To save audio, use ``strauss.save``. Just type in the file path where you want your sonification file to go. 
 

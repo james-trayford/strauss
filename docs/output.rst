@@ -42,7 +42,7 @@ The output channel format is chosen by the ``system`` keyword, and can be one of
    * - ``'ambiX<N>'``
      - Ambisonics of order ``N`` (e.g. ``'ambiX1'``, ``'ambiX3'``), with (N+1)² channels in ACN order and SN3D normalisation. Ambisonic files describe the whole sound field, and need decoding for a particular set of speakers or for headphones.
    * - ``'custom'``
-     - Your own set of channels, given by ``custom_setup``.
+     - A custom set of channels, given as a dict in place of a string representing a standard system name.
 
 A custom setup lists the azimuthal position (in radians, counter-clockwise from the front), type and label of each channel, in order. This one would be the same as ``'stereo'``:
 
@@ -50,10 +50,11 @@ A custom setup lists the azimuthal position (in radians, counter-clockwise from 
 
    import numpy as np
 
-   fig = strauss.AudioFigure(system='custom',
-                             custom_setup={'azimuths': [0.5*np.pi, 1.5*np.pi],
-                                           'types': ['directional', 'directional'],
-                                           'labels': ['L', 'R']})
+   fig = strauss.AudioFigure(system={'azimuths': [0.5*np.pi, 1.5*np.pi],
+                                     'types': ['directional', 'directional'],
+                                     'labels': ['L', 'R']})
+
+The same dict can be given as ``channels`` to ``strauss.sonify``.
 
 Note: for custom setups strauss will not check that the channels are valid, or that they are in a sensible order. It is up to you to ensure that your custom setup is correct, and you have a system capable of reproducing them! It may also be the case that additional metadata is required for your custom setup to be correctly interpreted by other software, such as a DAW. Again this can be handled with external tools.
 
@@ -61,18 +62,23 @@ Placing sources in space
 ************************
 
 .. versionchanged:: 1.5
-   ``'5.1'`` and ``'7.1'`` now pan pairwise (``'vbap'``) by default. Use ``panning='cardioid'`` for the earlier behaviour.
+   ``'5.1'`` and ``'7.1'`` now pan pairwise (``'vbap'``) by default. Use ``surround_mixing='cardioid'`` for the old behaviour.
 
 Sources are placed spatially for spatialisation by the audio system using the simple, left-right ``pan`` parameter, or fully specified using spatial angles (e.g. setting``azimuth`` and ``polar`` parameters). See :doc:`params` for more on parameter units.
 
-This spatial information determines how a source's sound gets distributed between channels. For surround-sound, ``<N>.1`` systems, the ``panning`` option also controls the algorithm used to localise sources, choosing from one of the following:
+This spatial information determines how a source's sound gets split between channels. For surround-sound, ``<N>.1`` systems, and custom setups, the ``surround_mixing`` option also controls the algorithm used to localise sources, choosing from one of the following:
 
 * ``'vbap'``: pairwise panning, so each source's azimuthal component is interpolated between one or two channels, with remainder split between all spatial channels. This is the default for ``'5.1'`` and ``'7.1'``.
-* ``'cardioid'``: each channel picks up sound over a broad, 'cardioid' antenna pattern, so a source's sound is reproduced in any channel that isn't at 180° to it's angular position. This is the default for ``'stereo'``, and was the universal behaviour of strauss channels prior to v1.5.
+* ``'cardioid'``: each channel picks up sound over a broad, 'cardioid' antenna pattern, so a source's sound is reproduced in any channel that isn't at 180° to it's angular position. This was the behaviour of strauss surround channels prior to v1.5, and is the default for ``'stereo'``.
 
 .. code-block:: python
 
-   fig = strauss.AudioFigure(system='5.1', panning='vbap')
+   fig = strauss.AudioFigure(system='5.1', surround_mixing='cardioid')
+
+   # or, for the current figure
+   strauss.sonify(x, y, channels='5.1', surround_mixing='cardioid')
+
+Other systems ignore ``surround_mixing``, with a warning.
 
 Saving
 ******

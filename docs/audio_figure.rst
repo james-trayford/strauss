@@ -42,7 +42,7 @@ Both produce the same output. Below we'll use ``AudioFigure`` methods explicitly
 Channels and duration
 *********************
 
-A figure's audio system, e.g. ``'mono'``, ``'stereo'`` or ``'5.1'``, is set on creation, as ``AudioFigure(system=...)``, or with ``channels=`` when calling the ``strauss.sonify`` function that creates a new figure implicitly.
+A figure's audio system, e.g. ``'mono'``, ``'stereo'`` or ``'5.1'``, is set on creation, as ``AudioFigure(system=...)``, or with ``channels=`` when calling the ``strauss.sonify`` function that creates a new figure implicitly. For surround systems, ``surround_mixing=`` can be given in the same way (see :doc:`output`).
 
 All sonifications in a figure will use the same audio system and ``duration``. Adding a sonification asking for a different duration raises an error.
 
@@ -113,10 +113,9 @@ A figure renders sonifications and produces the overall audio mix when it is dis
 
    fig.save('mix.wav', master_volume='-3 dB')
    fig.notebook_display()
+   fig.hear()
 
-``fig.render()`` can render the mix without saving or displaying it. Formats other than ``.wav`` attempt conversion based on the file extension via ``ffmpeg``, as described in :doc:`quickstart`.
-
-Figures can't yet be played outside a notebook, but should also get a ``hear`` function.
+``fig.hear()`` plays the mix directly to your system's sound output, outside a notebook. ``fig.render()`` can render the mix without saving, displaying or playing it. Formats other than ``.wav`` attempt conversion based on the file extension via ``ffmpeg``, as described in :doc:`quickstart`.
 
 Data input
 **********
