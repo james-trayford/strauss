@@ -37,7 +37,7 @@ In this case, sounds are triggered over the duration of the sonification, with p
 
 .. note::
 
-   Some examples of :code:`Events` in scientific data could be; `stars forming, supernovae explosions, particle detections, lightning strikes, website interactions, etc...`, an example of the :code:`Events` source type is the `'Stars Appearing' example <https://githubtocolab.com/james-trayford/strauss/blob/main/examples/colab/StarsAppearing.ipynb>`_.
+   Some examples of :code:`Events` in scientific data could be; `stars forming, supernovae explosions, particle detections, lightning strikes, website interactions, etc...`, an example of the :code:`Events` source type is the `'Stars Appearing' example <colab/StarsAppearing.html>`_.
    
 `Objects`
 '''''''''
@@ -47,14 +47,14 @@ In this case, sound is produced continuously by the source, with the evolving pr
 
 .. note::
 
-   Some examples of :code:`Objects` in scientific data could be; `A galaxy evolving, planets orbiting, a plant growing, a glacier flowing, a climate changing etc...` an instance of the :code:`Objects` source type is seen in `the 1D sonification example <https://githubtocolab.com/james-trayford/strauss/blob/main/examples/colab/SonifyingData1D.ipynb>`_.
+   Some examples of :code:`Objects` in scientific data could be; `A galaxy evolving, planets orbiting, a plant growing, a glacier flowing, a climate changing etc...` an instance of the :code:`Objects` source type is seen in `the 1D sonification example <colab/SonifyingData1D.html>`_.
 
 .. _score:
 
 Score Class
 ***********
 
-With the audio :code:`Sources` defined, the :code:`Score` class allows us to place 'musical' constraints on the sound they produce to represent the underlying data. The duration of the output sonification is also specified via the Score with the timeline of the sonification scaled to fit this duration. The musical use of the score is demonstrated in examples such as `this <https://githubtocolab.com/james-trayford/strauss/blob/main/examples/colab/StarsAppearing.ipynb>`_ or `this <https://githubtocolab.com/james-trayford/strauss/blob/main/examples/colab/EarthSystem.ipynb>`_ 
+With the audio :code:`Sources` defined, the :code:`Score` class allows us to place 'musical' constraints on the sound they produce to represent the underlying data. The duration of the output sonification is also specified via the Score with the timeline of the sonification scaled to fit this duration. The musical use of the score is demonstrated in examples such as `this <colab/StarsAppearing.html>`_ or `this <colab/EarthSystem.html>`_ 
 
 .. _generator:
 
@@ -71,24 +71,24 @@ The :code:`Generator` class takes instruction from the two prior classes and gen
 
 This class generates audio by triggering **pre-recorded audio samples**.
  
-A directory of audio files is used to specify which sample to use for each note of the sampler. These samples are loaded into the sampler and are interpolated to allow arbitrary pitch shifting. Samples can also be looped in a number of ways to allow notes to sustain perpetually. Alternatively, a sound-font (`.sf2`) file can be read in, mapping samples to notes automatically `The 'Stars Appearing' example <https://githubtocolab.com/james-trayford/strauss/blob/main/examples/colab/StarsAppearing.ipynb>`_ exemplifies using curated samples packaged with Strauss, while `the 'Light Curve Soundfonts' example <https://githubtocolab.com/james-trayford/strauss/blob/main/examples/colab/LightCurveSoundfonts.ipynb>`_ demonstrates using a sound-font.
+A directory of audio files is used to specify which sample to use for each note of the sampler. These samples are loaded into the sampler and are interpolated to allow arbitrary pitch shifting. Samples can also be looped in a number of ways to allow notes to sustain perpetually. Alternatively, a sound-font (`.sf2`) file can be read in, mapping samples to notes automatically `The 'Stars Appearing' example <colab/StarsAppearing.html>`_ exemplifies using curated samples packaged with Strauss, while `the 'Light Curve Soundfonts' example <colab/LightCurveSoundfonts.html>`_ demonstrates using a sound-font.
 
 `Synthesizer`
 '''''''''''''
 
-This class instead **generates audio additively using mathematical functions** via an arbitrary number of oscillators. The strauss synthesizer supports a number of oscillator forms. This is exemplified in the `the 1D data example <https://githubtocolab.com/james-trayford/strauss/blob/main/examples/colab/SonifyingData1D.ipynb>`_.
+This class instead **generates audio additively using mathematical functions** via an arbitrary number of oscillators. The strauss synthesizer supports a number of oscillator forms. This is exemplified in the `the 1D data example <colab/SonifyingData1D.html>`_.
 
 `Spectralizer`
 ''''''''''''''
 
-This generator synthesises sound from an input spectrum, via an inverse Fast Fourier Transform (IFFT), with randomised phases. The user can specify the audible frequency range that the 'spectralised' audio is mapped over. The spectralizer is used `in this example <https://githubtocolab.com/james-trayford/strauss/blob/main/examples/colab/SpectralData.ipynb>`_.
+This generator synthesises sound from an input spectrum, via an inverse Fast Fourier Transform (IFFT), with randomised phases. The user can specify the audible frequency range that the 'spectralised' audio is mapped over. The spectralizer is used `in this example <colab/SpectralData.html>`_.
 
 .. _channels:
 
 Channels Class
 **************
 
-Once sound has been produced for each :code:`source`, the final step is to mix the audio down into some multi-channel audio format. The :code:`Channels` class essentially represents a bank of virtual microphones, with 3D antennae patterns, that each correspond to a channel in the output file. `The 'Stars Appearing' example <https://githubtocolab.com/james-trayford/strauss/blob/main/examples/colab/StarsAppearing.ipynb>`_ discusses different choices of channel set-up.
+Once sound has been produced for each :code:`source`, the final step is to mix the audio down into some multi-channel audio format. The :code:`Channels` class essentially represents a bank of virtual microphones, with 3D antennae patterns, that each correspond to a channel in the output file. `The 'Stars Appearing' example <colab/StarsAppearing.html>`_ discusses different choices of channel set-up.
 
 .. _sonification:
 

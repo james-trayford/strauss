@@ -26,7 +26,7 @@ There are examples of audio captioning with different voices in the following sp
 #. `Non-English (German) voice <https://www.youtube.com/watch?v=2qE5kk-iCYk>`_.
 #. `Special characters, and writing phonetically to improve pronunciation <https://www.youtube.com/watch?v=36J2jYy33DI>`_.
 
-The code is available in a `Google Colab notebook <https://githubtocolab.com/james-trayford/strauss/blob/main/examples/colab/AudioCaption.ipynb>`_.
+The code is available in a `Google Colab notebook <colab/AudioCaption.html>`_.
 
 Day Sequence (:code:`DaySequence.ipynb`)
 ****************************************
@@ -36,7 +36,7 @@ Below is an example of this sonification
 
 #. `Dawn to dusk, sun sound isolated <https://www.youtube.com/watch?v=x2LBs10H5Mc>`_.
 
-The code is available in a `Google Colab notebook <https://githubtocolab.com/james-trayford/strauss/blob/main/examples/colab/DaySequence.ipynb>`_.
+The code is available in a `Google Colab notebook <colab/DaySequence.html>`_.
 
 
 Earth System (:code:`EarthSystem.ipynb`)
@@ -45,7 +45,7 @@ The *Earth System* sonification represents the ratio of ocean to land along line
 
 A video of this sequence is available starting at 2:17 in `this video <https://www.youtube.com/watch?v=h1muFAEMmOs&t=137s>`_.
 
-The code is available in a `Google Colab notebook <https://githubtocolab.com/james-trayford/strauss/blob/main/examples/colab/EarthSystem.ipynb>`_.
+The code is available in a `Google Colab notebook <colab/EarthSystem.html>`_.
 
 
 Light Curve Soundfonts (:code:`LightCurveSoundfonts.ipynb`)
@@ -57,7 +57,7 @@ Two examples using different approaches demonstrated in the notebook can be hear
 #. `Stellar light curve mapped to pitch on a melodic scale using a flute for an Event-type Source <https://www.youtube.com/watch?v=myYYbFT2JD0>`_
 #. `Stellar light curve to cutoff frequency for a held  Electric guitar chord using an Object-type Source <https://www.youtube.com/watch?v=5tDeCN-xCgs>`_.
 
-The code is available in a `Google Colab notebook <https://githubtocolab.com/james-trayford/strauss/blob/main/examples/colab/LightCurveSoundfonts.ipynb>`_.
+The code is available in a `Google Colab notebook <colab/LightCurveSoundfonts.html>`_.
 
 Planetary Orbits (:code:`PlanetaryOrbits.ipynb`)
 ************************************************
@@ -68,7 +68,7 @@ Two video/audio examples are available below
 #. `The eight planets orbiting the Sun (with graphics) <https://www.youtube.com/watch?v=WI-WPvXeAgk>`_.
 #. `Jupiter's orbit <https://www.youtube.com/watch?v=sWnH56i8mJE>`_.
 
-The code is available in a `Google Colab notebook <https://githubtocolab.com/james-trayford/strauss/blob/main/examples/colab/PlanetaryOrbits.ipynb>`_.
+The code is available in a `Google Colab notebook <colab/PlanetaryOrbits.html>`_.
 
 Sonifying Data 1D (:code:`SonifyingData1D.ipynb`)
 *************************************************
@@ -81,7 +81,7 @@ The following spectrogram videos illustrate examples of 1D data series sonificat
 #. `Mapping Filter Cutoff (tonal) <https://www.youtube.com/watch?v=W_tn3kvgcQA>`_
 #. `Mapping Filter Cutoff (textural) <https://www.youtube.com/watch?v=t0wGb_IrAQU>`_
 
-The code is available in a `Google Colab notebook <https://githubtocolab.com/james-trayford/strauss/blob/main/examples/colab/SonifyingData1D.ipynb>`_.
+The code is available in a `Google Colab notebook <colab/SonifyingData1D.html>`_.
 
 Spectral Data (:code:`SpectralData.ipynb`)
 ******************************************
@@ -93,7 +93,7 @@ Three examples using different approaches demonstrated in the notebook can be he
 #. `Spectralizer representation of NGC 6302 <https://www.youtube.com/watch?v=xLTns7JmvDA>`_.
 #. `Evolving spectralizer representation of STRAUSS logo <https://www.youtube.com/watch?v=MRUO2BWg2Vw>`_.
 
-The code is available in a `Google Colab notebook <https://githubtocolab.com/james-trayford/strauss/blob/main/examples/colab/SpectralData.ipynb>`_.
+The code is available in a `Google Colab notebook <colab/SpectralData.html>`_.
 
 Stars Appearing (:code:`StarsAppearing.ipynb`)
 **********************************************
@@ -101,4 +101,4 @@ The *Stars Appearing* sonification demonstrates the generation of a sonification
 
 A video of this sequence with the audio is available `here <https://www.youtube.com/watch?v=5HS3tRl2Ens>`_.
 
-The code is available in a `Google Colab notebook <https://githubtocolab.com/james-trayford/strauss/blob/main/examples/colab/StarsAppearing.ipynb>`_.
+The code is available in a `Google Colab notebook <colab/StarsAppearing.html>`_.

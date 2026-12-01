@@ -44,8 +44,14 @@ extensions = ['sphinx.ext.autodoc', 'sphinx.ext.doctest',
               "sphinx_exec_code", 'sphinxcontrib.jquery']
 
 html_js_files = [
-    'js/custom.js'
+    'js/custom.js',
+    # GoatCounter (cookieless, no personal data): docs page views, recorded as /docs/<path>.
+    ('https://gc.zgo.at/count.js',
+     {'async': 'async', 'data-goatcounter': 'https://wmfw23.goatcounter.com/count'}),
 ]
+
+# Colab redirect pages (docs/make_colab_redirects.py), served at <docs>/colab/<Notebook>.html
+html_extra_path = ['_extra']
 
 # Add any paths that contain templates here, relative to this directory.
 templates_path = ['_templates']

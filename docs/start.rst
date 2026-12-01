@@ -1,7 +1,7 @@
 Getting Started
 ^^^^^^^^^^^^^^^
 
-This walkthrough will take you through a clean install of the code, including optional dependencies and trying your first sonification. There are also example notebooks available on `Google Colab <https://colab.research.google.com/github/james-trayford/strauss/blob/colab_examples/>`_ which you can run without installing Strauss on your local system.
+This walkthrough will take you through a clean install of the code, including optional dependencies and trying your first sonification. There are also example notebooks available on `Google Colab <colab/index.html>`_ which you can run without installing Strauss on your local system.
 
 Installation
 ************
