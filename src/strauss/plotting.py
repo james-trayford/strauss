@@ -6,7 +6,7 @@ and its animation, and the same across the columns of an
 (or the figure's sonifications) rather than living on it, so the
 figure and the sonification share the one drawing.
 """
-from .sources import Events, display_name, quiet_db, categorical
+from .sources import Events, display_name, map_func_expression, quiet_db, categorical
 from .utilities import is_notebook, MinPixelLocator, EdgePrunedLocator
 import numpy as np
 import matplotlib.pyplot as plt
@@ -180,7 +180,8 @@ def _mapping_forward(soni, key):
             f"'{key}' values are labels naming a sound, so there is no "
             "mapping from input values to plot.")
 
-    to_param = soni.sources.input_to_param(key)
+    # tables and plots give input after any mapping function
+    to_param = soni.sources.input_to_param(key, transformed=True)
 
     if key in ('time', 'time_evo'):
         length = float(soni.score.length)
@@ -643,11 +644,67 @@ def _clipped_line(soni, ax, x, y, colour, limits, gap=0.02):
     return y
 
 
+def _draw_outside(ax, spec, j, xkey, name, xs, ys, limits, alpha=0.3):
+    """Draw the data outside the play time, faded by a tranlucent panel.
+
+    Events are drawn as points. An object is drawn as a line over
+    the extent of the data, highlighting the audible extent
+
+    Args:
+      ax (:obj:`matplotlib.axes.Axes`): the panel
+      spec (:obj:`dict`): as from :func:`mapping_spec`
+      j (:obj:`int`): the panel's index in its stack
+      xkey (:obj:`str`): the time quantity drawn along x
+      name (:obj:`str`): display name of the panel's parameter
+      xs, ys (:obj:`list`): the heard data drawn, per line
+      limits (:obj:`tuple`): the y axis limits, or `None`
+      alpha (:obj:`float`): opacity of what is outside
+    """
+    xname = f'{display_name(xkey)} (input)'
+    for i, table in enumerate(spec['outside']):
+        if spec['per_source'] and i != j:
+            continue
+        if not len(table):
+            continue
+        xo, yo = _column(table, xname), _column(table, f'{name} (input)')
+        if xo is None or yo is None:
+            continue
+        yo = _clipped(yo, limits)[0]
+        if spec['is_events']:
+            ax.scatter(xo, yo, s=4, c=spec['colour'](0), alpha=alpha,
+                       zorder=1, lw=0)
+            continue
+        x = np.concatenate([xs[i], xo])
+        y = np.concatenate([_clipped(ys[i], limits)[0], yo])
+        order = np.argsort(x, kind='stable')
+        ax.plot(x[order], y[order], c=spec['colour'](i), ls=spec['style'](i),
+                lw=1., alpha=alpha, zorder=1)
+
+
+def _input_label(soni, key, name=None):
+    """An axis label for a parameter's input data and transform function.
+
+    Inputs are plotted after any mapping function, so are labelled as
+    that function of the input, e.g. `-log10(Pitch input)`.
+
+    Args:
+      soni (:class:`~strauss.sonification.Sonification`): the sonification
+      key (:obj:`str`): the mapped parameter
+      name (`optional`, :obj:`str`): its display name, if not the default
+
+    Returns:
+      label (:obj:`str`): the axis label
+    """
+    label = f'{name or display_name(key)} input'
+    funcs = getattr(soni.sources, 'map_funcs', {}).get(key)
+    return map_func_expression(funcs, var=label) or label
+
+
 def _column(table, name):
     """A table column by name, whatever unit it carries.
 
     Args:
-      table (:obj:`pandas.DataFrame`): a table with (name, unit)
+      table (:obj:`pandas.DataFrame`): a table with (name, unit, transform)
         columns, as the table methods return
       name (:obj:`str`): the column's name
 
@@ -681,17 +738,28 @@ def _is_constant(soni, key, tables, is_events):
 
 
 def _mapping_tables(soni):
-    """The tables the mapping plot draws from, one per line.
+    """The sonification source tables used to construct the plots.
 
     Returns:
-      tables (:obj:`list` of :obj:`pandas.DataFrame`): the event
-      table alone for `Events`, or a table per source for `Objects`,
+      tables (:obj:`list` of :obj:`pandas.DataFrame`): the single event
+      table for `Events`, or a table per source for `Objects`,
       each with its input columns
+      outside (:obj:`list` of :obj:`pandas.DataFrame`): the rows of
+      each table falling outside the play time (see `include_unheard`),
+      which are excluded from the sonification.
     """
     if isinstance(soni.sources, Events):
-        return [soni.event_table(include_input=True)]
-    return [soni.object_table(i, include_input=True)
-            for i in range(soni.sources.n_sources)]
+        full = [soni.event_table(include_input=True, include_unheard=True)]
+    else:
+        full = [soni.object_table(i, include_input=True, include_unheard=True)
+                for i in range(soni.sources.n_sources)]
+    tables, outside = [], []
+    for table in full:
+        out = _column(table, 'Unheard').astype(bool)
+        table = table.drop(columns='Unheard', level=0)
+        tables.append(table[~out].reset_index(drop=True))
+        outside.append(table[out].reset_index(drop=True))
+    return tables, outside
 
 
 def plot_mapping(soni, show=True, panel_size=PANEL_SIZE, min_tick_points=20,
@@ -734,7 +802,7 @@ def mapping_spec(soni, per_source=False, theme='dark'):
     sources = soni.sources
     is_events = isinstance(sources, Events)
     origin = getattr(sources, 'origin', {})
-    tables = _mapping_tables(soni)
+    tables, outside = _mapping_tables(soni)
     names = list(sources.names)
 
     xkey = 'time' if is_events else 'time_evo'
@@ -798,7 +866,8 @@ def mapping_spec(soni, per_source=False, theme='dark'):
                    for i in range(sources.n_sources)]
     else:
         handles = None
-    return {'keys': keys, 'tables': tables, 'xkey': xkey, 'names': names,
+    return {'keys': keys, 'tables': tables, 'outside': outside,
+            'xkey': xkey, 'names': names,
             'colour': colour, 'style': style, 'theme': theme,
             'is_events': is_events, 'by_source': by_source,
             'per_source': per_source, 'n_panels': n_panels, 'handles': handles}
@@ -870,9 +939,12 @@ def animate_mapping(soni, fname=None, fps=30, dpi=100, highlight=0.5,
     draw = mapping_animation(fig.mapping, highlight,
                              1./(preview_fps if fname is None else fps))
 
+    # run over the audio, ringing out past the score once rendered
+    duration = (soni.out_channels['0'].values.size / soni.samprate
+                if soni.is_rendered else soni.score.length)
     if fname is None:
-        return preview_animation(fig, draw, soni.score.length, preview_fps)
-    stream_video(fig, draw, soni.score.length, fps, dpi, soni.save_stereo,
+        return preview_animation(fig, draw, duration, preview_fps)
+    stream_video(fig, draw, duration, fps, dpi, soni.save_stereo,
                   fname, ffmpeg_output)
 
 
@@ -921,7 +993,9 @@ def mapping_animation(info, highlight, window=1./30):
                 markers.append((marker, level, x, y, when))
 
     def draw(t):
-        at = to_input(t)
+        # the playhead stops at the end of the time played, but can allow
+        # additional 'ring out' time for sources
+        at = to_input(min(t, info['length']))
         for head in heads:
             head.set_xdata([at, at])
         for artist, sizes, colours, when in points:
@@ -959,7 +1033,7 @@ def draw_mapping(soni, fig, spec, panel_size, group_gap, min_tick_points,
 
     The figure's layout is left to run afterwards - draw the root
     figure, set its layout engine to `'none'`, then call
-    :func:`finish_mapping` on the returned info. The panels stretch
+    :func:`finish_mapping` on the returned info. Tchecked plottinghe panels stretch
     over `spare` inches.
     """
     sources = soni.sources
@@ -1060,7 +1134,7 @@ def draw_mapping(soni, fig, spec, panel_size, group_gap, min_tick_points,
             yall = np.concatenate(ys)
             ylabel = name + (f' [{unit}]' if unit else '')
         else:
-            ylabel = f'{name} input'
+            ylabel = _input_label(soni, key, name)
 
         # a pitch panel is limited to the input choosing the chord's
         # notes, so what lies beyond is drawn clipped to its edges
@@ -1122,6 +1196,10 @@ def draw_mapping(soni, fig, spec, panel_size, group_gap, min_tick_points,
                 ax.set_ylim(*limits)
                 _shade_pitch_bins(soni, ax, functions, spec['theme']['shade'])
 
+            # data outside the time played is plotted beneath alpha layer.
+            if not by_source and xkey is not None and ys is not heard:
+                _draw_outside(ax, spec, j, xkey, name, xs, ys, limits)
+
             if xspan is not None:
                 secx = _secondary_axis(soni, ax, xkey, 'x', xfunctions, np.asarray(xspan),
                                             min_tick_points)
@@ -1142,12 +1220,31 @@ def draw_mapping(soni, fig, spec, panel_size, group_gap, min_tick_points,
     # range of the parameter - limits shared, rather than the axes, so
     # each keeps its own ticks
     xlim = (min(ax.get_xlim()[0] for ax in axes), max(ax.get_xlim()[1] for ax in axes))
+    time_axis = getattr(soni, 'time_axis', None)
+    if time_axis is not None and xkey is not None and not by_source:
+        # on a figure's shared time axis, span all sonifications
+        # or play range (whatever's larger)
+        lo, hi = time_axis['span']
+        pad = 0.02*(hi - lo)
+        xlim = (lo - pad, hi + pad)
     for group in groups:
         ylim = (min(ax.get_ylim()[0] for ax in group),
                 max(ax.get_ylim()[1] for ax in group))
         for ax in group:
             ax.set_xlim(*xlim)
             ax.set_ylim(*ylim)
+
+    if time_axis is not None and xkey is not None and not by_source:
+        lo, hi = time_axis['played']
+        for ax in axes:
+            for edge in (lo, hi):
+                ax.axvline(edge, c=spec['theme']['fg'], lw=0.8, ls='--',
+                           alpha=0.5, zorder=0.5)
+            for a, b in ((xlim[0], lo), (hi, xlim[1])):
+                if b > a:
+                    ax.axvspan(a, b, fc=spec['theme']['shade'], ec='none',
+                               zorder=0)
+            ax.set_xlim(*xlim)
 
     # the converted axes go on once the limits are settled, so their
     # ticks can keep clear of the panel above
@@ -1162,7 +1259,7 @@ def draw_mapping(soni, fig, spec, panel_size, group_gap, min_tick_points,
             if secy is not None and j != len(group)//2:
                 secy.set_ylabel('')
 
-    axes[-1].set_xlabel(f'{display_name(xkey)} input' if xkey is not None
+    axes[-1].set_xlabel(_input_label(soni, xkey) if xkey is not None
                         else 'Source')
 
     if title:
@@ -1181,6 +1278,7 @@ def draw_mapping(soni, fig, spec, panel_size, group_gap, min_tick_points,
             'strip': strip, 'title': bool(title), 'waveform': wave,
             'is_events': is_events, 'theme': spec['theme'],
             'animate': xkey is not None and not by_source,
+            'length': float(soni.score.length),
             'to_input': xfunctions[1] if xfunctions else None,
             'seconds': np.concatenate(seconds),
             'inputs': np.concatenate(xdata)}

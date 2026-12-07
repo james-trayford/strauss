@@ -49,38 +49,94 @@ try:
 except (OSError, ModuleNotFoundError) as sderr:
     sd = NoSoundDevice(sderr)
 
-def play_audio(samples, samprate, label="Sonification"):
+def mixdown_stereo(samples, setup):
+    """Mix audio down to two channels for stereo playback
+
+    A mono input is duplicated for both channels. Surround setups
+    (:obj:`"5.1"`, :obj:`"7.1"`) take the standard BS.775 approach
+    downmix, adding the centre and surround channels of each side to
+    the front at -3 dB, Dropping LFE. Ambisonic (:obj:`"ambiX<N>"`)
+    setups play their omnidirectional W channel as mono. For any other
+    setup with more than two channels, only the first two are kept.
+
+    Args:
+      samples (:obj:`numpy.ndarray`): audio of shape (number of
+        samples, number of channels), in the channel order of `setup`
+      setup (:obj:`str`): the audio setup the channels follow, as
+        named for :obj:`strauss.channels.audio_channels`
+
+    Returns:
+      out (:obj:`numpy.ndarray`): audio of shape (number of samples, 2),
+        which can peak above the input for surround downmixes
+    """
+    samples = np.asarray(samples, dtype=float)
+    if samples.ndim == 1:
+        samples = samples[:, None]
+    nchan = samples.shape[1]
+    if setup[:-1] == 'ambiX':
+        return np.column_stack([samples[:, 0]]*2)
+    if nchan == 1:
+        return np.column_stack([samples[:, 0]]*2)
+    if setup in ("5.1", "7.1"):
+        # left and right channels besides the fronts, by azimuth:
+        # 5.1 is FL FR FC LFE SL SR, 7.1 adds the side pair
+        lefts, rights = ([4], [5]) if setup == "5.1" else ([4, 6], [5, 7])
+        g = np.sqrt(0.5)
+        left = samples[:, 0] + g*(samples[:, 2] + samples[:, lefts].sum(1))
+        right = samples[:, 1] + g*(samples[:, 2] + samples[:, rights].sum(1))
+        return np.column_stack([left, right])
+    if nchan > 2:
+        print(f"Warning: for a stereo mix of the {nchan}-channel \"{setup}\" "
+              "setup, only the first two channels are played, as left and right.")
+    return samples[:, :2]
+
+def play_audio(samples, samprate, setup, label="Sonification"):
     """Play audio to the default sound output device
 
-    Streams up to two channels via ``sounddevice`` (and the underlying
-    ``PortAudio`` C-library), blocking until playback ends. A mono
-    input is played on both channels, any channels after the first two
-    are dropped, and the result is mixed down for a mono output device
-    (e.g. a call app's virtual device, such as 'Microsoft Teams Audio').
-    Failures to play are reported rather than raised.
+    Streams audio via ``sounddevice`` (via underlying ``PortAudio``
+    C-library), blocking until playback ends. Channels play in order
+    to the device's outputs, so where the device has enough outputs,
+    every channel plays as is (e.g. :obj:`"5.1"` to a 6-channel
+    device, whose outputs are taken to follow the standard
+    FL FR FC LFE SL SR order). Otherwise, the audio is mixed down to
+    stereo with :obj:`mixdown_stereo`, then to mono for a mono output
+    device (e.g. a virtual device, such as 'Microsoft Teams Audio').
+    Ambisonic setups always play the W channel as mono, since
+    direct ambisonic playback to a device isn't supported (yet).
+    Device playback issues are reported rather than raising errors.
 
     Args:
       samples (:obj:`numpy.ndarray`): audio of shape (number of
         samples, number of channels), or 1D for mono, peaking at 1
       samprate (:obj:`int`): sample rate in Hz
+      setup (:obj:`str`): the audio setup the channels follow, as
+        named for :obj:`strauss.channels.audio_channels`
       label (:obj:`str`): what is playing, for the playback message
     """
     samples = np.asarray(samples, dtype=float)
     if samples.ndim == 1:
         samples = samples[:, None]
-    if samples.shape[1] > 2:
-        print("Warning: for more than two channels, only the first two "
-              "are played, as left and right.")
-    out = np.column_stack([samples[:, 0]]*2) if samples.shape[1] == 1 \
-        else samples[:, :2]
+    nchan = samples.shape[1]
 
-    # play no more channels than the output device takes
     try:
         device = sd.query_devices(kind='output')
     except Exception:
         device = None
-    if device is not None and device['max_output_channels'] == 1:
-        out = out.mean(axis=1, keepdims=True)
+    # without device info, assume a stereo output
+    nout = device['max_output_channels'] if device is not None else 2
+
+    if setup[:-1] == 'ambiX':
+        print(f"Warning: playing ambisonic audio to a device isn't supported "
+              f"yet, so only the omnidirectional W channel of \"{setup}\" is "
+              "played, as mono. Use `save` for the full ambisonic audio.")
+    if nchan > 1 and nout >= nchan and setup[:-1] != 'ambiX':
+        out = samples
+    else:
+        out = mixdown_stereo(samples, setup)
+        if nout == 1:
+            out = out.mean(axis=1, keepdims=True)
+        # downmixing can push the peak above full scale
+        out /= max(1., np.abs(out).max())
 
     print(f"Playing {label} ({int(np.round(out.shape[0]/samprate))} s): ")
     try:
@@ -991,3 +1047,103 @@ class EdgePrunedLocator(Locator):
         span = hi - lo
         keep = (ticks <= hi - self.upper*span) & (ticks >= lo + self.lower*span)
         return ticks[keep]
+
+
+def ring_out_length(audio, start, threshold=-60):
+    """ Find how many samples after an index in the audio the PCM stream
+    falls below a dB threshold.
+
+    Args:
+      audio (:obj:`ndarray`): audio of shape (number of samples,
+        number of channels)
+      start (:obj:`int`): sample the ring-out starts from
+      threshold (`optional`, :obj:`float`): level, in dB relative to
+        the peak of all the audio, below which it has died away
+
+    Returns:
+      length (:obj:`int`): samples after `start` up to and including
+        the last above the threshold, 0 where none are
+    """
+    audio = np.abs(np.asarray(audio)).reshape(len(audio), -1)
+    peak = audio.max() if audio.size else 0
+    if peak == 0:
+        return 0
+    loud = np.nonzero(audio[start:].max(axis=1) > peak * 10**(threshold/20))[0]
+    return int(loud[-1] + 1) if loud.size else 0
+
+
+def tick_positions(lo, hi, increment=None):
+    """ Where ticks fall along a time axis, as for a plot's axis
+
+    Args:
+      lo, hi (:obj:`float`): the range ticked, in input time units
+      increment (`optional`, :obj:`float` or iterable): step between
+        ticks, placed at its round multiples, or (as matplotlib's
+        `set_xticks`) the tick positions themselves. Chosen
+        automatically, as matplotlib chooses an axis' ticks, where not
+        given.
+
+    Returns:
+      values (:obj:`ndarray`): ticks within [`lo`, `hi`], ascending
+    """
+    tol = 1e-9 * (hi - lo)
+    if np.ndim(increment) > 0:
+        values = np.unique(np.asarray(increment, dtype=float).ravel())
+    elif increment is None:
+        values = MaxNLocator(nbins=8, steps=[1, 2, 2.5, 5, 10]).tick_values(lo, hi)
+    else:
+        # with a little tolerance, so ticks on the ends of the range are
+        # not lost to rounding
+        values = increment * np.arange(np.ceil((lo - tol)/increment),
+                                       np.floor((hi + tol)/increment) + 1)
+    values = values[(values >= lo - tol) & (values <= hi + tol)]
+    # no '-0.'
+    return values + 0.
+
+
+def check_tick_settings(increment, duration):
+    """ Validate :func:`tick_positions` settings, returning `increment`
+
+    Raises:
+      ValueError: for a non-positive step or duration, or non-finite
+        tick positions
+    """
+    if np.ndim(increment) > 0:
+        increment = np.unique(np.asarray(increment, dtype=float).ravel())
+        if not np.all(np.isfinite(increment)):
+            raise ValueError("Tick positions must be finite.")
+    elif (increment is not None) and not (increment > 0):
+        raise ValueError(f"Tick increment must be positive, got {increment}.")
+    if not (duration > 0):
+        raise ValueError(f"Tick duration must be positive, got {duration}.")
+    return increment
+
+
+def tick_audio(times, duration, samprate, panenv, nsamp=0):
+    """ Audio of ticks, short decaying bursts of noise
+
+    The noise is the same each call, so audio remixed with ticks is
+    reproducible.
+
+    Args:
+      times (:obj:`ndarray`): tick times in seconds
+      duration (:obj:`float`): length of each tick in seconds
+      samprate (:obj:`int`): sample rate
+      panenv (:obj:`ndarray`): gain of the ticks in each channel
+      nsamp (`optional`, :obj:`int`): least length of the audio, in
+        samples
+
+    Returns:
+      audio (:obj:`ndarray`): (samples, channels), peaking at 1 (or
+        silent, with no ticks), long enough for the last tick to sound
+        in full
+    """
+    ntick = max(int(duration * samprate), 1)
+    start = np.round(np.asarray(times) * samprate).astype(int)
+    audio = np.zeros((max(start.max(initial=0) + ntick, nsamp), len(panenv)))
+    rng = np.random.default_rng(0)
+    burst = 2*(rng.random(ntick) - 0.5) * np.linspace(1, 0, ntick)
+    burst /= np.abs(burst).max()
+    for i in start:
+        audio[i:i + ntick] += np.outer(burst, panenv)
+    return audio

@@ -114,7 +114,9 @@ class Stream:
         buffers = self.buffers
 
         # array to regularly sample maps at each buffer
-        x = np.linspace(0, 1, buffers._nbuffs_tot)
+        # over the same fractions as set by the sonification window
+        xmax = self.sampfracs[-1] if getattr(self, 'sampfracs', np.empty(0)).size else 1
+        x = np.linspace(0, xmax, buffers._nbuffs_tot)
 
         lfhi = np.log10(fhi)
         lflo = np.log10(flo)
@@ -135,10 +137,19 @@ class Stream:
         # finally, consolidate buffers to apply effect to stream
         self.consolidate_buffers()
 
-    def get_sampfracs(self):
-        """ Get fractional position of the sample in total stream duration
+    def get_sampfracs(self, held=None):
+        """ Get fractional position of each sample in the stream
+
+        Args:
+          held (`optional`, :obj:`float`): length in seconds of the held
+            part of a note, which the fractions span, so that they pass
+            1 through its release. Where not given, the fractions span
+            the whole stream.
         """
-        self.sampfracs = np.linspace(0, 1, self.values.size)
+        if held is None:
+            self.sampfracs = np.linspace(0, 1, self.values.size)
+        else:
+            self.sampfracs = np.arange(self.values.size) / max(held*self.samprate, 1)
         
     def save_wav(self, filename):
         """Save audio stream to wav file, specified by filename

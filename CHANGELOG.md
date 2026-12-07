@@ -103,6 +103,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sound device, rendering first if needed, so the mix can be heard outside a notebook.
 - Event tables gain a `merged` column where `max_notes_per_sec` merged events, giving
   the number of input events behind each row, whose values are aggregated over them.
+- `AudioFigure` now defaults to a shared time axis, ***assuming common time units across
+  sonifications***. Each sonification now holds a 'window' representing the time extent of
+  sonified data, within a global sonification window. The *play range* is mapped onto the
+  figure's duration, by default scaling to capture all sonifications (as for `matplotlib`
+  axis ranges), unless set explicitly with `AudioFigure.set_play_range(lo=None, hi=None,
+  auto=False)` (or top-level `strauss.set_play_range`). Limits can be provided separately
+  or as a tuple `(lo, hi)`. These are in data units, or percentage strings of the
+  sonifications' total time range (e.g. `'120%'` to add a 20% buffer at the end).
+  `get_play_range()` gives the current range in data units. Data outside its window or the
+  play range is dropped, and doesn't contribute to merged sources. Objects are clipped at
+  the range limits and silenced outside them. `sonify(..., time_scaling='fit')` stretches
+  a sonification over the whole duration, replicating the old behaviour. A sonification of
+  a single data array maps the array index to time and is `'fit'`, unless it's the first.
+  Changing the play range usually requires regenerating sonifications, done lazily (on the
+  next render, save, hear, table or plot).
+- `AudioFigure.sonify` warns where a sonification sharing the time axis maps time with a
+  different function from the first (e.g. `log10` against none), as its times are then in
+  different units. Transforming time data before sonifying is preferred over mapping
+  functions, and transformation functions may be deprecated in future (as a bit of a
+  maintenance nightmare, where the set supported will always be relatively arbitrary).
+- Ring-out: `AudioFigure(ring_out=10)` (the default) lets sounds still playing at the end
+  of the play range (e.g. the release of the last notes) run on for up to `ring_out`
+  seconds, until the mix falls below threshold (currently -60 dB of its peak), so an event
+  triggered towards the end can sound out. `0` is a hard stop at the requested
+  duration, as before. Also `Sonification(ring_out=...)` for individual sonifications, off
+  (`0`) by default.
+- `AudioFigure.add_ticks(increment=None, duration=0.04, level=0.25)` and top-level
+  `strauss.add_ticks`, marking values of the input data mapped to time across the play
+  range, chosen automatically (as for a matplotlib axis) where not given, in regular
+  `increment`s, or at custom positions given as an iterable (analogous to
+  `plt.set_xticks`). `get_tick_times()` lists these tick values, `mute_ticks(mute=True)`
+  mutes or unmutes them, and `remove_ticks()` removes the ticks outright. Once present,
+  ticks are mixed into the figure on render, with `save`, `hear` and `notebook_display`
+  including them, at a `level` (amplitude or dB string) relative to the loudest peak of
+  the sonifications. `Sonification` has like tick methods, with the time range of its data
+  in place of the play range.
+- `include_unheard=True` option for event and object tables (and the `AudioFigure` table
+  getters and top-level `strauss.get_table`) also adds data outside the time played, with
+  no time or mapped values, flagged in an `Unheard` column.
+- Tables gain a third header row noting any mapping function input data are given after
+  (`include_input`), e.g. `as -log10(x)` for `['log10', 'invert']`. Mapping plots label
+  their input axes the same way, e.g. `-log10(Pitch input)`.
+- Figure mapping plots share an x axis spanning all sonifications, with the play range
+  highlighted (what is outside it is faded). Animations run on through the ring-out, the
+  playhead stopping at the end of the play range.
 - A custom channel layout can be given as a dict in place of the setup name, to `audio_channels`
   (`setup`), `Sonification` (`audio_setup`), `AudioFigure` (`system`) and `strauss.sonify`
   (`channels`). `setup='custom'` with `custom_setup` still works for `audio_channels`.
@@ -113,8 +158,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Evolving parameters of a note span the note duration (`note_length`), holding their last
+  value once released, where they were stretched over the note and release. Object tracks
+  are held for the whole duration and now end at the correct time, with any additional
+  ring-out at the end.
+- Table input columns (`include_input`) and mapping plot input axes give data after any
+  mapping function, the values actually mapped (and for time, in the units of the play
+  range), where they gave it as input. This also fixes a time function being applied twice
+  in plots, which lost the seconds axis. This function mapping should probably be
+  deprecated (just pre-process your data).
+- `AudioFigure.render()` only renders sonifications that are new or re-run since (e.g. for
+  a new play range), reusing the rest, so changing levels or ticks just changes the mix.
+- `Sonification.add_ticks` matches `AudioFigure.add_ticks`: `increment` is optional, ticks
+  fall on its round multiples rather than steps from the lowest time value, and tick
+  volume is `level`. Ticks are made on output rather than when added, so no longer render
+  first, and `notebook_display` mixes them into every channel.
 - `Sonification.hear()` plays the same mix as `save`, with fades and any ticks, rendering
   first if needed.
+- `hear()` plays every channel if the output device has capacity (e.g. `"5.1"` to a
+  6-channel device, in the standard FL FR FC LFE SL SR order), rather than only the first
+  two. Otherwise, e.g. in notebook players, `"5.1"`/`"7.1"` plays a stereo downmix, and
+  ambisonic setups play the W channel as mono (ambisonic device output isn't supported
+  yet, with a warning). New `utilities.mixdown_stereo`; `play_audio` takes the audio
+  `setup`.
 - `animate_mapping` and waveform panels render the sonification first if needed, so a video
   can be written, or a waveform drawn, straight after `sonify`. `Sonification.is_rendered`
   says whether it has been.
@@ -130,6 +196,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Deprecated
 
 - `Sonification.save_combined`, superseded by `save`, which handles all setups.
+- `Sonification.add_ticks(tick_vol=...)`, superseded by `level`.
 
 ### Removed
 
@@ -138,6 +205,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixes
 
+- `AudioFigure.rename()` failed on its table of sonification hashes, and `remove()` left
+  the hashes behind, so re-sonifying or re-rendering tripped over the missing
+  sonification.
+- `max_notes_per_sec` merging used time input before any time mapping function, rather
+  than after, and raised a `NameError` for a style with no time mapping.
+- Events starting later than the sonification's end (e.g. past the window) no longer wrap
+  around to the start of the buffer.
 - Bug in normalisation for ambiX, now obey correct convention to avoid clipping in some scenarios
 - Headroom no longer grows with the number of channels. Now loudest peak normed to
   `master_volume` (full scale by default). Ticks also count towards the peak.
@@ -187,7 +261,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   merged by `max_notes_per_sec` take their values (see **Changed**).
 - Table columns now have a nicely formatted name and can also carry a (square-bracketed)
   unit, which uses pandas 'multi-index' functionality to display nicely - e.g.
-  `Cutoff Frequency`, `[Hz]`. These survive export to CSV, read back with `header=[0,1]`.
+  `Cutoff Frequency`, `[Hz]`. These survive export to CSV, read back with
+  `header=[0,1,2]`.
 - Fixed table adds a `unit` column.
 - Units are drawn from the generator `ranges` files if not specified elsewhere, then
   nothing for `pitch` (becomes `Note`). Haven't figured out spectraliser `spectrum` yet

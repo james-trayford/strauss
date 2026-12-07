@@ -190,6 +190,39 @@ param_converters = {
 }
 
 
+def map_func_expression(funcs, var='x'):
+    """Describe mapping function(s) as an expression, e.g. `-log10(x)`.
+
+    Args:
+      funcs (callable or :obj:`list`): function(s), applied in order
+      var (`optional`, :obj:`str`): the variable they are applied to
+
+    Returns:
+      expr (:obj:`str`): the expression, or `None` for no functions
+    """
+    if funcs is None:
+        return None
+    funcs = [funcs] if callable(funcs) else list(funcs)
+    if not funcs:
+        return None
+    expr = var
+    for f in funcs:
+        name = getattr(f, 'label', None) or getattr(f, '__name__', 'f')
+        if name == '<lambda>':
+            name = 'f'
+        # wrap compound expressions before prefixing them
+        inner = expr if expr == var or expr.endswith(')') and expr[0] != '-' else f'({expr})'
+        if name in ('invert', 'negative'):
+            expr = f'-{inner}'
+        elif name == 'reciprocal':
+            expr = f'1/{inner}'
+        elif name in ('abs', 'absolute'):
+            expr = f'|{expr}|'
+        else:
+            expr = f'{name}({expr})'
+    return expr
+
+
 def display_name(key):
     """A readable name for a mapped parameter.
 
@@ -672,7 +705,7 @@ class Source:
         # sawtooth wave behaviour to map azimuthal angle domain
         return (np.array(mapvals)%amax)/amax
 
-    def input_to_param(self, key):
+    def input_to_param(self, key, transformed=False):
         """The function converting input data to a sound parameter.
 
         Produces the functional form for mapping of`key` as a function 
@@ -681,6 +714,9 @@ class Source:
 
         Args:
           key (:obj:`str`): the mapped quantity
+          transformed (`optional`, :obj:`bool`): if True, take input
+            values already put through any mapping function (as tables
+            and plots give them), rather than as input
 
         Returns:
           convert (:obj:`callable`): takes input values to mapped
@@ -698,7 +734,9 @@ class Source:
         plo, phi = self.plims[key]
 
         def convert(values):
-            mapvals = self._apply_map_funcs(key, np.asarray(values, dtype=float))
+            mapvals = np.asarray(values, dtype=float)
+            if not transformed:
+                mapvals = self._apply_map_funcs(key, mapvals)
             if key in spatial_angles and key not in self.map_lims:
                 mapvals = self._fold_angle(key, mapvals)
             mapvals = np.asarray(mapvals, dtype=float)

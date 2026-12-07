@@ -574,7 +574,9 @@ class Synthesizer(Generator):
         # generator stream (attribute of stream?)
         sstream = stream.Stream(nlength/samprate, samprate)
         samples = sstream.samples
-        sstream.get_sampfracs()
+
+        # For object Sources, properties evolve while note is held
+        sstream.get_sampfracs(params['note_length'])
 
         pindex  = np.zeros(samples.size)
         if callable(params['pitch_shift']):
@@ -1182,7 +1184,8 @@ class Sampler(Generator):
 
         # generator stream (TO DO: attribute of stream?)
         sstream = stream.Stream(nlength/samprate, samprate)
-        sstream.get_sampfracs()
+        # Object sources evolve over note hold
+        sstream.get_sampfracs(params['note_length'])
         samples = sstream.samples.astype(float)
 
         pindex  = np.zeros(samples.size)
@@ -1729,7 +1732,8 @@ class Spectralizer(Generator):
         # generator stream (attribute of stream?)
         sstream = stream.Stream(nlength/samprate, samprate)
         samples = sstream.samples
-        sstream.get_sampfracs()
+        # Object sources evolve over note hold
+        sstream.get_sampfracs(params['note_length'])
 
         spectrum = params['spectrum']
         interp_type = params['interpolation_type']

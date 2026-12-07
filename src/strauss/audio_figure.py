@@ -19,7 +19,7 @@ from . import assets
 
 # Import core classes for direct use in the sonify function
 from .score import Score
-from .sources import Events, Objects, set_limits
+from .sources import Events, Objects, set_limits, map_func_expression
 from .generator import Synthesizer, Sampler, Spectralizer
 from .sonification import Sonification
 from . import plotting
@@ -31,7 +31,8 @@ from . import channels
 from .stream import Stream
 from .channels import audio_channels
 from .utilities import const_or_evo, nested_dict_idx_reassign, apply_fades, rescale_values, NoSoundDevice, is_notebook
-from .utilities import write_audio, ffmpeg_layout, peak_to_int32, play_audio, INTMAX32
+from .utilities import ring_out_length, tick_positions, tick_audio, check_tick_settings
+from .utilities import write_audio, ffmpeg_layout, peak_to_int32, play_audio, mixdown_stereo, INTMAX32
 from .tts_caption import render_caption
 from scipy.io import wavfile
 import IPython.display as ipd
@@ -52,6 +53,7 @@ from pathlib import Path
 import hashlib
 import json
 import pandas as pd
+from matplotlib.ticker import MaxNLocator
 
 p = Path(__file__)
 thisdir = p.parent
@@ -81,7 +83,13 @@ _kw_defaults = {
     'level': 1,
     # notes to play, overriding the style's own notes where given
     'notes': None,
+    # 'shared' places a sonification's time window on the figure's shared
+    # time axis; 'fit' stretches it over the whole play range
+    # (reproducing) original STRAUSS behaviour
+    'time_scaling': 'shared',
 }
+
+_time_scalings = ('shared', 'fit')
 
 _exclude_keys = ['name', 'level']
 
@@ -129,6 +137,95 @@ def read_yaml(filename):
     return yamldict
 
 
+def _time_window(data_maps, args):
+    """ Find a sonification's window on the figure's time axis
+
+    A 'window' represents the time input range truncated or extended with
+    respect to the sonification's duration (applied after any
+    time mapping functions) and following the same percentile scalings.
+
+    Args:
+      data_maps (:obj:`list`): the style's data mappings, in the order
+        specified
+      args (:obj:`list`): the input data, one entry per data mapping
+
+    Returns:
+      tdx (:obj:`int` or :obj:`None`): index of the time data in
+        `args`, :obj:`None` if time is not mapped directly
+      tvals (:obj:`ndarray` or :obj:`None`): the time data, after any
+        time mapping functions
+      window (:obj:`tuple` or :obj:`None`): (start, end) of the window,
+        in (transformed) input time units
+    """
+    tdx = next((i for i, m in enumerate(data_maps)
+                if m.output in ('time', 'time_evo')), None)
+    if (tdx is None) or (tdx >= len(args)):
+        return None, None, None
+    mapping = data_maps[tdx]
+
+    tvals = np.asarray(args[tdx], dtype=float)
+    if mapping.function:
+        funcs = [mapping.function] if isinstance(mapping.function, str) else mapping.function
+        for f in funcs:
+            tvals = styles.MAPPING_FUNCTIONS[f](tvals)
+
+    # only limits explicitly asked for, as for the mapping itself
+    if 'input_range' in mapping.model_fields_set:
+        vallims = mapping.input_range
+    else:
+        vallims = ('0%', '100%')
+    window = tuple(float(l) for l in set_limits(vallims, tvals, warn=False))
+    return tdx, tvals, window
+
+def _clip_track(args, tvals, lo, hi):
+    """ Clip an object's track to the stretch of time it is heard
+
+    Samples outside the `lo` to `hi` range are dropped, and samples interpolated
+    to each edge the track crosses put in their place, so that the
+    track runs right up to the edge. Interpolation is linear in sample
+    order, so is exact for the time data where it has no mapping
+    function. Samples with no finite time are kept, to be handled with
+    the rest of the missing data.
+
+    Args:
+      args (:obj:`list`): the input data, one array per data mapping,
+        each a sample per entry of `tvals`
+      tvals (:obj:`ndarray`): the time of each sample, after any time
+        mapping functions, in increasing order
+      lo, hi (:obj:`float`): the stretch of time heard
+
+    Returns:
+      args (:obj:`list`): the clipped input data. Left as it is where
+        nothing is outside, or nothing is inside, to be gated silent.
+      outside (:obj:`list`): the samples dropped from each array, or
+        :obj:`None` for an array that is not a track
+    """
+    finite = np.isfinite(tvals)
+    inside = finite & (tvals >= lo) & (tvals <= hi)
+    if inside.all() or not inside.any():
+        return args, [None]*len(args)
+    keep = inside | ~finite
+    tf = tvals[finite]
+    clipped = []
+    outside = []
+    for a in args:
+        a = np.asarray(a, dtype=float)
+        if a.shape != tvals.shape:
+            # not a track, e.g. a single value for the whole object
+            clipped.append(a)
+            outside.append(None)
+            continue
+        outside.append(a[~keep])
+        parts = [a[keep]]
+        # put an interpolated sample at each edge the track crosses, where
+        # no sample sits on it already
+        for edge, at_start in ((lo, True), (hi, False)):
+            if (tf.min() < edge < tf.max()) and not np.any(tf == edge):
+                val = np.interp(edge, tf, a[finite])
+                parts.insert(0 if at_start else len(parts), np.array([val]))
+        clipped.append(np.concatenate(parts))
+    return clipped, outside
+
 def arg_hash(arg):
     if isinstance(arg, np.ndarray):
         return hashlib.md5(arg.tobytes()).hexdigest()
@@ -148,9 +245,16 @@ class AudioFigure:
         channels of a surround or custom system, :obj:`'vbap'` (the
         default) or :obj:`'cardioid'`, as for
         :class:`~strauss.channels.audio_channels`
+      ring_out (:obj:`float`): the longest, in seconds, that the audio may
+        run on past the duration, so that sounds still playing at the end
+        of the play range (e.g. the release of the final notes) ring out
+        rather than being cut off. The ring-out ends where the mix falls
+        below -60 dB of its peak. :obj:`0` cuts the audio at the duration.
     """
-    def __init__(self, samprate=48000, system="stereo", surround_mixing=None):
+    def __init__(self, samprate=48000, system="stereo", surround_mixing=None,
+                 ring_out=10):
         self.length = None             # Master duration in seconds
+        self.ring_out = ring_out         # longest ring-out past the duration
         self.samprate = samprate         # Master sampling rate
         self.system = system             # Master channel format (mono/stereo/etc.)
         self.surround_mixing = surround_mixing
@@ -167,11 +271,32 @@ class AudioFigure:
         # Store mixing levels
         self.levels = {}
 
+        # tick specification from add_ticks
+        self.ticks = None
+
         # Store any prescribed styles
         self.styles = {}
+
+        # the data and keywords of each sonify call, by name, so that each
+        # can be re-run as the shared time axis changes
+        self.calls = {}
+        # each sonification's window on the shared time axis (start, end)
+        self.windows = {}
+        # the time's input limits for each sonification's last render, by
+        # name, mapped onto the output audio duration
+        self.time_lims = {}
+        # the 'play range' set by the user, as [lo, hi]: None values
+        # will autoscale that limit (see set_play_range)
+        self.play_range = [None, None]
+        # flag if sonifications need re-running to match latest configuration
+        self.is_stale = False
         
         # The final mixed audio array
         self.master_audio = None
+        # each sonification's rendered track, kept so that remixing (e.g.
+        # for a new level or ticks) doesn't re-render it: keyed by the
+        # sonification's id, with the output stream it was made from
+        self._tracks = {}
 
         # has this figure been rendered?
         self.is_rendered = False
@@ -204,6 +329,105 @@ class AudioFigure:
                           f"from {list(_kw_defaults)}, or 'fix_<parameter>' to "
                           "fix a parameter's value.")
 
+        sonpars, style, args = self._prepare(args, kwargs)
+
+        # We analyse if this is a repeat sonification...
+        # Initially filter relevent keys
+        kwargs_to_hash = {k: v for k, v in sonpars.items() if k not in _exclude_keys}
+        args_to_hash = [arg_hash(arg) for arg in args]
+
+        # Put it in a dictionary, and get a unique hash
+        param_dict = {
+            'args': args_to_hash,
+            'kwargs': kwargs_to_hash  # Use the filtered dict here
+        }
+        param_str = json.dumps(param_dict, sort_keys=True)
+        current_hash = hashlib.md5(param_str.encode('utf-8')).hexdigest()
+
+        # now check against existing hashes and rename sonification
+        # or re-set volume level if necessary
+        if current_hash in self.figure_hashes.keys():
+            name = self.figure_hashes[current_hash]
+            mssg = 'Matching sonification exists, '
+            actions = []
+            if ('name' in sonpars) and sonpars['name'] and sonpars['name'] != name:
+                actions.append('renaming')
+                self.rename(old=name, new=sonpars['name'])
+                name = sonpars['name']
+            if (sonpars['level'] != self.levels[name]):
+                actions.append(f"re-setting level to {sonpars['level']}")
+                self.set_level(name, sonpars['level'])
+            if not actions:
+                actions.append('skipping')
+            print(mssg + ' and '.join(actions) + '...')
+
+            # replace the named hash
+            self.figure_hashes[current_hash] = name
+            return self.sonifications[name]
+
+        if sonpars['time_scaling'] not in _time_scalings:
+            raise ValueError(f"time_scaling '{sonpars['time_scaling']}' is not "
+                             f"recognised, choose from {list(_time_scalings)}.")
+
+        # keep the call to re-run it later. Arrays are copied, so that
+        # changing them afterwards cannot change the re-run
+        call = {'args': tuple(np.array(a) if isinstance(a, np.ndarray) else a
+                              for a in args),
+                'kwargs': {k: v for k, v in kwargs.items()
+                           if k not in _exclude_keys},
+                # a single data array has no time data of its own
+                'implicit_time': len(args) == 1}
+
+        _sonification, window, lims = self._build(sonpars, style, args, call)
+
+        name = self.add(_sonification, name=sonpars["name"], level=sonpars["level"])
+        self.figure_hashes[current_hash] = name
+        self.calls[name] = call
+        self.windows[name] = window
+        self.time_lims[name] = lims
+        self._check_time_functions(name)
+
+        return _sonification
+
+    def _time_function(self, name):
+        """ The mapping function a sonification applies to its time data,
+        as an expression in `x` (just `x` for none) """
+        funcs = getattr(self.sonifications[name].sources, 'map_funcs', {})
+        funcs = funcs.get('time', funcs.get('time_evo'))
+        return map_func_expression(funcs) or 'x'
+
+    def _check_time_functions(self, name):
+        """ Warn if a sonification's time function differs from the figure's
+
+        Sonifications sharing the time axis are taken to share time units.
+        A mapping function on time (e.g. a style's `log10`) changes them,
+        so one differing from that of the first sonification sharing the
+        axis places its data on a different scale.
+        """
+        if self._time_scaling(name) != 'shared':
+            return
+        shared = [n for n in self.sonifications
+                  if n != name and self._time_scaling(n) == 'shared']
+        if not shared:
+            return
+        mine, theirs = self._time_function(name), self._time_function(shared[0])
+        if mine != theirs:
+            desc = lambda e: "with no function" if e == 'x' else f"as {e}"
+            warnings.warn(
+                f"Sonification '{name}' maps time {desc(mine)}, but '{shared[0]}' "
+                f"{desc(theirs)}, so their times are in different units on the "
+                "figure's shared time axis. Transform the time data before "
+                "sonifying rather than with a mapping function, or pass "
+                "time_scaling='fit'.", stacklevel=3)
+
+    def _prepare(self, args, kwargs):
+        """ Read the keywords, style and data of a :meth:`sonify` call
+
+        Returns:
+          sonpars (:obj:`dict`): the keywords, filled from the defaults
+          style (:class:`~strauss.styles.Style`): the loaded style
+          args (:obj:`tuple`): the data arrays, one per data mapping
+        """
         sonpars, is_default = fill_from_kwargs(kwargs)
 
         # Load style
@@ -270,45 +494,35 @@ class AudioFigure:
                         )
                 args = tuple(resolved)            
 
-        # We analyse if this is a repeat sonification...
-        # Initially filter relevent keys
-        kwargs_to_hash = {k: v for k, v in sonpars.items() if k not in _exclude_keys}
-        args_to_hash = [arg_hash(arg) for arg in args]
-        
-        # Put it in a dictionary, and get a unique hash
-        param_dict = {
-            'args': args_to_hash, 
-            'kwargs': kwargs_to_hash  # Use the filtered dict here
-        }
-        param_str = json.dumps(param_dict, sort_keys=True)
-        current_hash = hashlib.md5(param_str.encode('utf-8')).hexdigest()
+        return sonpars, style, args
 
-        # now check against existing hashes and rename sonification
-        # or re-set volume level if necessary
-        if current_hash in self.figure_hashes.keys():
-            name = self.figure_hashes[current_hash]
-            mssg = 'Matching sonification exists, '
-            actions = []
-            if ('name' in sonpars) and sonpars['name'] and sonpars['name'] != name:
-                actions.append('renaming')
-                self.rename(old=name, new=sonpars['name'])
-                name = sonpars['name']
-            if (sonpars['level'] != self.levels[name]):
-                actions.append(f"re-setting level to {sonpars['level']}")
-                self.set_level(name, sonpars['level'])
-            if not actions:
-                actions.append('skipping')
-            print(mssg + ' and '.join(actions) + '...')
-            
-            # replace the named hash
-            self.figure_hashes[current_hash] = name
-            return self.sonifications[name]
-                
+    def _build(self, sonpars, style, args, call, name=None):
+        """ Build a sonification from a prepared :meth:`sonify` call
+
+        Its time data is mapped from the play range onto the figure's
+        duration, or from its own window where its time scaling is
+        :obj:`'fit'`. Events outside both are dropped.
+
+        Args:
+          sonpars, style, args: as returned by :meth:`_prepare`
+          call (:obj:`dict`): the stored call, as kept by :meth:`sonify`
+          name (`optional`, :obj:`str`): the sonification being re-run,
+            or :obj:`None` for one not yet added to the figure
+
+        Returns:
+          soni (:class:`~strauss.sonification.Sonification`): the
+            sonification
+          window (:obj:`tuple` or :obj:`None`): its window
+          lims (:obj:`tuple` or :obj:`None`): the input time limits
+            mapped onto the duration, :obj:`None` where there are none
+        """
+        data_maps = [m for m in style.map if m.fixed is None]
+        fixed_maps = [m for m in style.map if m.fixed is not None]
+
         if len(args) == 0:
             raise Exception("No data to sonify!")
         elif len(args) == 1:
             args = [np.arange(len(args[0])), args[0]]
-            tlims = (0,args[0][-1])
                 
         if len(data_maps) > len(args):
             # a style may map more than the data given, drop these quietly for now.
@@ -319,7 +533,46 @@ class AudioFigure:
                           f"maps only {len(data_maps)} parameters, so the last "
                           f"{len(args) - len(data_maps)} will not be used.")
 
+        # with a single data array, the point index stands in for time
+        tdx, tvals, window = _time_window(data_maps, args)
+
+        # the input time limits mapped onto the figure's duration
+        if (window is None) or not np.all(np.isfinite(window)):
+            # no time data, or none finite: left to the sources to handle
+            lims = None
+        elif self._time_scaling(name, call) == 'fit':
+            lims = window
+        else:
+            lims = self._play_range(extra=None if name else window)
+
         source_names = sonpars['source_names']
+        is_events = style.sources.lower() == 'events'
+        if is_events and (source_names is not None) and (len(source_names) != len(args[0])):
+            # names are given per input event, so must be dropped and merged too
+            raise ValueError(f"Got {len(source_names)} source names for "
+                             f"{len(args[0])} input events.")
+
+        gate = None
+        # the data not heard, kept for tables
+        outside_args, outside_names = [None]*len(args), None
+        if lims is not None:
+            # data outside the window or the play range is not heard
+            lo, hi = max(window[0], lims[0]), min(window[1], lims[1])
+            if is_events:
+                # Non-finite times are left to be dropped, with a warning, below
+                keep = ~np.isfinite(tvals) | ((tvals >= lo) & (tvals <= hi))
+                if not keep.all():
+                    outside_args = [np.asarray(a)[~keep] for a in args]
+                    args = [np.asarray(a)[keep] for a in args]
+                    tvals = tvals[keep]
+                    if source_names is not None:
+                        outside_names = [n for n, k in zip(source_names, keep) if not k]
+                        source_names = [n for n, k in zip(source_names, keep) if k]
+            else:
+                args, outside_args = _clip_track(args, tvals, lo, hi)
+                # objects sound for the whole duration, so are gated to
+                # where they are heard, as fractions of it
+                gate = tuple(rescale_values(np.array([lo, hi]), lims, (0, 1)))
 
         # a merge_mode keyword overrides the style
         merge_mode = sonpars['merge_mode'] or style.merge_mode
@@ -342,33 +595,23 @@ class AudioFigure:
                              f"choose from {list(sources.angle_unit_maxs)}.")
 
         clusters = None
-        if (style.sources.lower() == 'events') and style.max_notes_per_sec:
-            # names are given per input event, so must be downsampled too
-            if (source_names is not None) and (len(source_names) != len(args[0])):
-                raise ValueError(f"Got {len(source_names)} source names for "
-                                 f"{len(args[0])} input events.")
+        if is_events and style.max_notes_per_sec and (tdx is not None):
+            # an event with no finite time has nowhere in the sonification
+            # to be placed, so cannot be sorted into a cluster to merge
+            # with.
+            finite = np.isfinite(tvals)
+            if not finite.all():
+                warnings.warn(f"Dropping {(~finite).sum()} events with a "
+                              "non-finite 'time'")
+                args = [np.asarray(a)[finite] for a in args]
+                tvals = tvals[finite]
+                if source_names is not None:
+                    source_names = [n for n, f in zip(source_names, finite) if f]
 
-            tdx = None
-            for i, mapping in enumerate(data_maps):
-                if mapping.output == 'time':
-                    tdx = i
-                    break
-
-            if tdx is not None:
-                # an event with no finite time has nowhere in the sonification
-                # to be placed, so cannot be sorted into a cluster to merge
-                # with. 
-                finite = np.isfinite(np.asarray(args[tdx], dtype=float))
-                if not finite.all():
-                    warnings.warn(f"Dropping {(~finite).sum()} events with a "
-                                  "non-finite 'time'")
-                    args = [np.asarray(a)[finite] for a in args]
-                    if source_names is not None:
-                        source_names = [n for n, f in zip(source_names, finite) if f]
-
-                tlims = data_maps[tdx].input_range
-                tlims = set_limits(tlims, args[tdx], warn=False)
-                time = rescale_values(args[tdx], tlims, (0,1))
+            # merging spaces events by seconds of the sonification, so
+            # by their place within the limits mapped onto its duration
+            tlims = lims if lims is not None else set_limits(('0%', '100%'), tvals, warn=False)
+            time = rescale_values(tvals, tlims, (0,1))
 
             # azimuthal angles wrap around the circle, so must be merged as
             # directions. Any angle given an input_range is mapped linearly
@@ -430,6 +673,10 @@ class AudioFigure:
                 funcs = [mapping.function] if isinstance(mapping.function, str) else mapping.function
                 mapping_functions[to_map[-1]] = [styles.MAPPING_FUNCTIONS[f] for f in funcs]
         map_data = dict(zip(to_map, args[:len(data_maps)]))
+
+        if lims is not None:
+            # the time limits replace any input range, which set the window
+            in_lims[data_maps[tdx].output] = lims
         
         if 'pitch' not in to_map:
             to_map.append('pitch')
@@ -502,6 +749,12 @@ class AudioFigure:
         # record how many input events each was merged from, if any were
         if (clusters is not None) and (np.max(clusters['size']) > 1):
             _sources.merged = np.asarray(clusters['size'])
+        _sources.gate = gate
+        # by mapped quantity, now that time has its name for the source type
+        _sources.outside = {
+            'data': {m.output: a for m, a in zip(data_maps, outside_args)
+                     if a is not None},
+            'names': outside_names}
         _sources.apply_mapping_functions(map_funcs=mapping_functions, map_lims=in_lims,
                                          param_lims=out_lims, angle_unit=angle_unit)
 
@@ -547,11 +800,8 @@ class AudioFigure:
             samprate=_generator.samprate, # Use generator's samprate for consistency
             handle_nans=handle_nans,
         )
-            
-        name = self.add(_sonification, name=sonpars["name"], level=sonpars["level"])
-        self.figure_hashes[current_hash] = name
-        
-        return _sonification
+
+        return _sonification, window, lims
     
     
     def list_sonifications(self):
@@ -575,6 +825,7 @@ class AudioFigure:
         """
         if not self.sonifications:
             raise KeyError("AudioFigure has no sonifications yet.")
+        self._refresh()
 
         if name is None:
             if len(self.sonifications) > 1:
@@ -589,7 +840,8 @@ class AudioFigure:
 
         return self.sonifications[name]
 
-    def get_event_table(self, name=None, include_input=False):
+    def get_event_table(self, name=None, include_input=False,
+                        include_unheard=False):
         """Get the table of events for a sonification.
 
         Wrapper for
@@ -602,13 +854,18 @@ class AudioFigure:
             be omitted where the figure holds only one.
           include_input (`optional`, :obj:`bool`): if True, also give
             the input data value of each parameter, before mapping.
+          include_unheard (`optional`, :obj:`bool`): if True, also give
+            the events outside the sonification's window or the play
+            range, which are not heard, flagged in an `Unheard` column
 
         Returns:
           table (:obj:`pandas.DataFrame`): one row per event
         """
-        return self._get_sonification(name).event_table(include_input=include_input)
+        return self._get_sonification(name).event_table(
+            include_input=include_input, include_unheard=include_unheard)
 
-    def get_object_table(self, name=None, source=None, include_input=False):
+    def get_object_table(self, name=None, source=None, include_input=False,
+                         include_unheard=False):
         """Get the table of one object's evolution in a sonification.
 
         Wrapper for
@@ -623,13 +880,17 @@ class AudioFigure:
             only one.
           include_input (`optional`, :obj:`bool`): if True, also give
             the input data value of each parameter, before mapping.
+          include_unheard (`optional`, :obj:`bool`): if True, also give
+            the points outside the sonification's window or the play
+            range, which are not heard, flagged in an `Unheard` column
 
         Returns:
           table (:obj:`pandas.DataFrame`): one row per point in the
           object's evolution
         """
         soni = self._get_sonification(name)
-        return soni.object_table(source, include_input=include_input)
+        return soni.object_table(source, include_input=include_input,
+                                 include_unheard=include_unheard)
 
     def get_fixed_table(self, name=None, source=None):
         """Get the table of unmapped parameters for a sonification.
@@ -651,7 +912,8 @@ class AudioFigure:
         """
         return self._get_sonification(name).fixed_table(source)
 
-    def get_table(self, name=None, source=None, include_input=False):
+    def get_table(self, name=None, source=None, include_input=False,
+                  include_unheard=False):
         """Get the timing table for a sonification.
 
         Returns the table appropriate to the sonification's source type
@@ -667,6 +929,9 @@ class AudioFigure:
             where the sonification has only one.
           include_input (`optional`, :obj:`bool`): if True, also give
             the input data value of each parameter, before mapping.
+          include_unheard (`optional`, :obj:`bool`): if True, also give
+            the data outside the sonification's window or the play
+            range, which is not heard, flagged in an `Unheard` column
 
         Returns:
           table (:obj:`pandas.DataFrame`): the sonification's table of
@@ -682,18 +947,43 @@ class AudioFigure:
             if source is not None:
                 raise TypeError("Events sonifications have a single table of "
                                 f"all events, so cannot take source '{source}'.")
-            return soni.event_table(include_input=include_input)
+            return soni.event_table(include_input=include_input,
+                                    include_unheard=include_unheard)
 
-        return soni.object_table(source, include_input=include_input)
+        return soni.object_table(source, include_input=include_input,
+                                 include_unheard=include_unheard)
 
     def _mapping_columns(self, name):
         """The sonifications a mapping plot shows, by name: one, a list
         of them, or all where `name` is None."""
+        self._refresh()
         if name is None:
-            return dict(self.sonifications)
-        if isinstance(name, str):
+            name = list(self.sonifications)
+        elif isinstance(name, str):
             name = [name]
-        return {n: self._get_sonification(n) for n in name}
+        columns = {n: self._get_sonification(n) for n in name}
+        # tell each where it sits on the shared time axis
+        for n, soni in columns.items():
+            soni.time_axis = self._time_axis(n)
+        return columns
+
+    def _time_axis(self, name):
+        """ Where a sonification sits on the figure's time axis, for plots
+
+        Returns:
+          time_axis (:obj:`dict` or :obj:`None`): the `'span'` of its
+            time axis, and the stretch of it `'played'`, in input time
+            units, or :obj:`None` where it has no time limits. A
+            :obj:`'fit'` sonification spans and plays its own window.
+        """
+        lims = self.time_lims.get(name)
+        if lims is None:
+            return None
+        if self._time_scaling(name) == 'fit':
+            return {'span': lims, 'played': lims}
+        extent = self._windows_extent() or lims
+        return {'span': (min(extent[0], lims[0]), max(extent[1], lims[1])),
+                'played': lims}
 
     def plot_mapping(self, name=None, show=True, panel_size=None,
                      title=None, **kwargs):
@@ -765,7 +1055,10 @@ class AudioFigure:
         if (fname is not None or waveform) and not self.is_rendered:
             # the video and waveform need rendering!
             self.render()
-        return plotting.animate_columns(columns, self.length, self.save, fname,
+        # run over the mix, ringing out past the duration once rendered
+        duration = (self.master_audio.shape[0] / self.samprate
+                    if self.is_rendered else self.length)
+        return plotting.animate_columns(columns, duration, self.save, fname,
                                         fps, dpi, highlight, preview_fps,
                                         max_panels, ffmpeg_output, waveform,
                                         **kwargs)
@@ -790,10 +1083,18 @@ class AudioFigure:
                 print(f"\t\t - {sname} ({note})")
 
     def rename(self, old, new):
-        dicts = [self.sonifications, self.levels, self.styles, self.figure_hashes]
+        dicts = [self.sonifications, self.levels, self.styles, self.calls,
+                 self.windows, self.time_lims]
         for d in dicts:
-            d[new] = d[old]
-            del d[old]
+            if old in d:
+                # rebuilt to keep the order sonifications were added
+                items = [(new if k == old else k, v) for k, v in d.items()]
+                d.clear()
+                d.update(items)
+        # object hashes are used as  keys to their sonification
+        for h, n in self.figure_hashes.items():
+            if n == old:
+                self.figure_hashes[h] = new
             
     def add(self, soni, name=None, level='0dB', style=None):
         """
@@ -808,6 +1109,7 @@ class AudioFigure:
         # Enforce global timebase on the child
         soni.samprate = self.samprate
         soni.system = self.system
+        soni.ring_out = self.ring_out
         
         # Set up channels and channel_arrays on first sonification
         if self.length is None:
@@ -855,18 +1157,308 @@ class AudioFigure:
         self.sonifications[name] = soni
         self.levels[name] = level
         self.styles[name] = style
+
+        # the shared time axis may have changed
+        self.is_stale = True
         
         return name
         
+    def add_ticks(self, increment=None, duration=0.04, level=0.25):
+        """ Add ticks marking regular steps of the play range
+
+        Ticks are short transients, like tick marks on a plot's axis,
+        mixed into the figure's audio when it is rendered, at round
+        multiples of `increment` across the whole play range (see
+        :meth:`set_play_range`), or at given positions. Calling this
+        again replaces the figure's ticks.
+
+        Args:
+          increment (`optional`, :obj:`float` or iterable): step between
+            ticks, in the input time units of the play range, or (as
+            matplotlib's `set_xticks`) the tick positions themselves,
+            those outside the play range being dropped. Chosen
+            automatically where not given, as matplotlib chooses an
+            axis' ticks.
+          duration (`optional`, :obj:`float`): length of each tick in
+            seconds
+          level (`optional`, :obj:`float` or :obj:`str`): tick volume
+            relative to the loudest peak of the mix, as an amplitude
+            from 0 to 1 or a string in decibels, e.g. :obj:`'-12 dB'`
+
+        Raises:
+          ValueError: if `increment` or `duration` is not positive
+        """
+        increment = check_tick_settings(increment, duration)
+        self.ticks = {'increment': increment, 'duration': duration,
+                      'level': level, 'muted': False}
+
+        # change in state, need to remix (sonifications aren't re-rendered)
+        self.is_rendered = False
+
+    def mute_ticks(self, mute=True):
+        """ Mute (or unmute) the figure's ticks, keeping their settings
+
+        Args:
+          mute (`optional`, :obj:`bool`): :obj:`False` to unmute
+        """
+        if not self.ticks:
+            raise ValueError("The figure has no ticks, see add_ticks.")
+        self.ticks['muted'] = bool(mute)
+        # change in state, need to remix (sonifications aren't re-rendered)
+        self.is_rendered = False
+
+    def remove_ticks(self):
+        """ Remove the figure's ticks and their settings (see :meth:`add_ticks`) """
+        self.ticks = None
+        # change in state, need to remix (sonifications aren't re-rendered)
+        self.is_rendered = False
+
+    def get_tick_times(self):
+        """ Get where the figure's ticks fall
+
+        Returns:
+          values (:obj:`ndarray`): each tick, in the input time units
+            of the play range
+          times (:obj:`ndarray`): each tick, in seconds of the audio
+
+        Raises:
+          ValueError: if the figure has no ticks, or no play range to
+            place them on, or they would fall closer together than
+            their duration
+        """
+        if not self.ticks:
+            raise ValueError("The figure has no ticks, see add_ticks.")
+        prange = self.get_play_range()
+        if prange is None:
+            raise ValueError("The figure has no time data to place ticks on. "
+                             "Set the play range with set_play_range.")
+        lo, hi = prange
+        inc = self.ticks['increment']
+        values = tick_positions(lo, hi, inc)
+        times = (values - lo) / (hi - lo) * self.length
+        if (values.size > 1) and (np.diff(times).min() < self.ticks['duration']):
+            spacing = "at those positions" if np.ndim(inc) > 0 else f"every {inc}"
+            raise ValueError(f"Ticks {spacing} would fall closer together "
+                             f"than their {self.ticks['duration']} s duration. "
+                             "Use a larger increment.")
+        return values, times
+
+    def _make_ticks(self):
+        """ Make the tick audio, as (samples, channels), peaking at 1 """
+        _, times = self.get_tick_times()
+        # ticks sound from the front centre
+        panenv = np.array([self.channels.mics[i].antenna(0, 0.5*np.pi)
+                           for i in range(self.channels.Nmics)])
+        return tick_audio(times, self.ticks['duration'], self.samprate, panenv)
+
     def remove(self, name):
         """Remove a sonification from the figure."""
         if name in self.sonifications:
             del self.sonifications[name]
-        if name in self.levels:
-            del self.levels[name]
+        for d in (self.levels, self.styles, self.calls, self.windows,
+                  self.time_lims):
+            d.pop(name, None)
+        # so that sonifying the same data again adds it afresh
+        self.figure_hashes = {h: n for h, n in self.figure_hashes.items()
+                              if n != name}
 
         # change in state, need to re-render
         self.is_rendered = False
+        self.is_stale = True
+
+    def _time_scaling(self, name, call=None):
+        """ How a sonification's time data is scaled to the figure
+
+        A sonification sonified with no time data of its own, its point
+        index standing in for time, is :obj:`'fit'` unless it is the
+        first, there being no other sonification to share time with.
+
+        Args:
+          name (:obj:`str` or :obj:`None`): the sonification, or
+            :obj:`None` for one not yet added (so added last)
+          call (`optional`, :obj:`dict`): its stored call, if not yet
+            kept by the figure
+
+        Returns:
+          time_scaling (:obj:`str`): :obj:`'shared'` or :obj:`'fit'`
+        """
+        call = call or self.calls.get(name, {'kwargs': {}})
+        scaling = call['kwargs'].get('time_scaling', _kw_defaults['time_scaling'])
+        first = (not self.sonifications) or (name == next(iter(self.sonifications)))
+        if call.get('implicit_time') and not first:
+            scaling = 'fit'
+        return scaling
+
+    def _windows_extent(self, extra=None):
+        """ Find the extent of the windows on the shared time axis
+
+        Spans every window of a :obj:`'shared'` sonification, and the
+        window of the first sonification added whatever its
+        `time_scaling`. Windows with no finite time data, and
+        sonifications mapping no time data, are left out.
+
+        Args:
+          extra (`optional`, :obj:`tuple`): the window of a shared
+            sonification not yet added, to include
+
+        Returns:
+          extent (:obj:`tuple` or :obj:`None`): (start, end), or
+            :obj:`None` where no window counts towards it
+        """
+        names = list(self.sonifications)
+        wins = [self.windows.get(n) for i, n in enumerate(names)
+                if (i == 0) or (self._time_scaling(n) == 'shared')]
+        wins.append(extra)
+        wins = [w for w in wins if (w is not None) and np.all(np.isfinite(w))]
+        if not wins:
+            return None
+        return (min(w[0] for w in wins), max(w[1] for w in wins))
+
+    def get_play_range(self):
+        """ Get the play range: the stretch of the shared time axis heard
+
+        The play range is mapped onto the figure's duration. Ends not
+        set by :meth:`set_play_range` autoscale to the extent of the
+        sonifications' windows.
+
+        Returns:
+          play_range (:obj:`tuple` or :obj:`None`): (lo, hi), in input
+            time units, or :obj:`None` where an end autoscales but no
+            sonification has time data to scale it to
+
+        Raises:
+          ValueError: if the play range resolves to `lo` >= `hi`
+        """
+        return self._play_range()
+
+    def _play_range(self, extra=None):
+        """ Resolve the play range, see :meth:`get_play_range`
+
+        Args:
+          extra (`optional`, :obj:`tuple`): the window of a shared
+            sonification not yet added, to autoscale to as well
+        """
+        extent = self._windows_extent(extra)
+        lo, hi = self.play_range
+        if (extent is None) and ((lo is None) or (hi is None)
+                                 or isinstance(lo, str) or isinstance(hi, str)):
+            return None
+
+        if extent is not None and extent[0] == extent[1]:
+            # a single moment, e.g. one event, has no extent to scale to.
+            # Centre it in a play range one time unit wide
+            extent = (extent[0] - 0.5, extent[1] + 0.5)
+
+        resolved = []
+        for val, auto in zip((lo, hi), extent or (None, None)):
+            if val is None:
+                resolved.append(float(auto))
+            elif isinstance(val, str):
+                # a percentage of the extent, from its start
+                frac = float(val.strip().rstrip('%')) / 100.
+                resolved.append(extent[0] + frac*(extent[1] - extent[0]))
+            else:
+                resolved.append(float(val))
+
+        if resolved[0] >= resolved[1]:
+            raise ValueError(f"The play range {self.play_range} resolves to "
+                             f"({resolved[0]:g}, {resolved[1]:g}), whose start "
+                             "is not before its end.")
+        return tuple(resolved)
+
+    def set_play_range(self, lo=None, hi=None, auto=False):
+        """ Set the play range: the stretch of the shared time axis heard
+
+        The play range is mapped onto the figure's duration, and data
+        outside it is not heard. As with :meth:`matplotlib.axes.Axes.set_xlim`,
+        the ends can be given as a tuple `(lo, hi)`, an end given as
+        :obj:`None` is left as it was, and ends never set autoscale to
+        the extent of the sonifications' windows.
+
+        Args:
+          lo, hi (`optional`, :obj:`float` or :obj:`str`): start and end
+            of the play range, in input time units (after any time
+            mapping functions), or as percentage strings of the windows'
+            extent, e.g. :obj:`'0%'` for its start, or :obj:`'120%'` to
+            add a tail a fifth its length. `lo` can instead be a tuple
+            `(lo, hi)`, with `hi` not given
+          auto (`optional`, :obj:`bool`): return both ends to
+            autoscaling, before setting any `lo` or `hi` given
+
+        Raises:
+          ValueError: if `lo` is a tuple not of length 2 or `hi` is also
+            given, an end is a string that is not a percentage, or the
+            play range resolves to `lo` >= `hi`
+        """
+        if isinstance(lo, (tuple, list)):
+            if (len(lo) != 2) or (hi is not None):
+                raise ValueError("Give the play range as a tuple (lo, hi), "
+                                 "or as separate lo and hi.")
+            lo, hi = lo
+        new = [None, None] if auto else list(self.play_range)
+        for i, val in enumerate((lo, hi)):
+            if val is None:
+                continue
+            if isinstance(val, str):
+                try:
+                    if not val.strip().endswith('%'):
+                        raise ValueError
+                    float(val.strip().rstrip('%'))
+                except ValueError:
+                    raise ValueError(f"Play range end '{val}' must be a number, "
+                                     "or a percentage string such as '120%'.") from None
+            new[i] = val
+
+        old = self.play_range
+        self.play_range = new
+        try:
+            self.get_play_range()
+        except ValueError:
+            self.play_range = old
+            raise
+
+        # the sonifications need re-running for the new time axis
+        self.is_stale = True
+        self.is_rendered = False
+
+    def _time_lims(self, name):
+        """ The input time limits a sonification should now be built with """
+        window = self.windows.get(name)
+        if (window is None) or not np.all(np.isfinite(window)):
+            return None
+        if self._time_scaling(name) == 'fit':
+            return window
+        return self.get_play_range()
+
+    def _refresh(self):
+        """ Re-run the sonifications whose time limits have changed
+
+        Changing the shared time axis (adding or removing a sonification,
+        or setting the play range) changes where each sonification's
+        time data falls in its duration, and so which events are heard
+        and merged. Re-running is put off until the audio or its tables
+        and plots are next needed. A sonification added with
+        :meth:`add` rather than :meth:`sonify` is not re-run.
+        """
+        if not self.is_stale:
+            return
+        for name in list(self.sonifications):
+            if name not in self.calls:
+                continue
+            lims = self._time_lims(name)
+            if lims == self.time_lims.get(name):
+                continue
+            call = self.calls[name]
+            sonpars, style, args = self._prepare(call['args'], call['kwargs'])
+            soni, window, lims = self._build(sonpars, style, args, call, name=name)
+            soni.samprate = self.samprate
+            soni.system = self.system
+            soni.ring_out = self.ring_out
+            self.sonifications[name] = soni
+            self.windows[name] = window
+            self.time_lims[name] = lims
+            self.is_rendered = False
+        self.is_stale = False
             
     def set_level(self, name, level):
         """
@@ -897,65 +1489,107 @@ class AudioFigure:
 
     def render(self, progress=True, normalize='peak'):
         """
-        Regenerate all attached sonifications and mix them additively.
-        
+        Render the attached sonifications and mix them additively.
+
+        Only sonifications not yet rendered (or re-run since, e.g. for a
+        new play range) are rendered; the rest reuse their last render,
+        so changing levels or ticks only remixes.
+
         Parameters:
         normalize (str): 'peak', 'soft', or None to handle clipping.
         """
-        
-        # Initialize master audio buffer
-        # Shape: (N_channels, N_samples) or (N_samples, N_channels) depending on STRAUSS convention.
-        # Assuming (N_channels, N_samples) based on _align_audio and standard audio libs
-        n_samples = int(self.length * self.samprate)
-        self.master_audio = np.zeros((self.channel_arrays['0'].values.size, len(self.channel_arrays)))
+        self._refresh()
 
         if progress:
             print('Processing audio figure...')
         self.list_sonifications()
-        for name, soni in tqdm(self.sonifications.items()) if progress else self.sonifications.items():
-            # 1. Generate the individual track
-            soni.render(progress=False)
-            
-            # 2. Extract the rendered numpy array 
-            track_audio = soni._make_out_array(embed_caption=False)
+        items = self.sonifications.items()
+        for name, soni in tqdm(items) if progress else items:
+            self._track(soni)
+        # forget tracks of sonifications no longer in the figure
+        live = {id(soni) for soni in self.sonifications.values()}
+        self._tracks = {k: v for k, v in self._tracks.items() if k in live}
 
-            # 3. Apply Mixing Level
-            if name in self.levels:
-                amp = self._parse_level(self.levels[name])
-                track_audio = track_audio * amp
-            # 4. Align timebases (safety catch in case of rounding errors in generation)
-            # track_audio = self._align_audio(track_audio, self.channels.Nmics, n_samples)
-            
-            # 5. Additive mixing
-            # Ensure shapes match before adding; if strict alignment isn't enabled, 
-            # we assume strauss generation is accurate to the sample.
-            if track_audio.shape == self.master_audio.shape:
-                self.master_audio += track_audio
-            else:
-                # Basic safety add if dimensions differ slightly (e.g. 1 sample off)
-                aligned_audio = self._align_audio(track_audio, self.channels.Nmics, n_samples)
-                self.master_audio += aligned_audio
-
-
-        self.vmax = abs(self.master_audio).max()
-        self.master_audio = peak_to_int32(self.master_audio)
+        self._mix()
         self.is_rendered = True
-        
+
+    def _track(self, soni):
+        """ A sonification's track, rendering it only if needed
+
+        Returns:
+          track (:obj:`ndarray`): (samples, channels), its peak at 1
+        """
+        cached = self._tracks.get(id(soni))
+        # the sonification's own ticks are in its track too
+        key = (soni.out_channels.get('0') if soni.is_rendered else None,
+               repr(getattr(soni, 'ticks', None)))
+        if (cached is not None and soni.is_rendered
+                and cached[0][0] is key[0] and cached[0][1] == key[1]):
+            return cached[1]
+        if not soni.is_rendered:
+            soni.render(progress=False)
+        track = soni._make_out_array(embed_caption=False)
+        nchan = self.channels.Nmics
+        if track.shape[1] != nchan:
+            name = next(n for n, s in self.sonifications.items() if s is soni)
+            raise ValueError(f"Channel mismatch: sonification '{name}' has "
+                             f"{track.shape[1]} channels, the figure {nchan}.")
+        self._tracks[id(soni)] = ((soni.out_channels['0'],
+                                   repr(getattr(soni, 'ticks', None))), track)
+        return track
+
+    def _overlays(self):
+        """ Audio laid over the mixed sonifications, like a plot's axes
+
+        Returns:
+          overlays (:obj:`list`): (audio, level) pairs, audio as
+            (samples, channels) peaking at 1, level relative to the
+            loudest peak of the sonifications' mix
+        """
+        overlays = []
+        if self.ticks and not self.ticks['muted']:
+            overlays.append((self._make_ticks(),
+                             self._parse_level(self.ticks['level'])))
+        return overlays
+
+    def _mix(self):
+        """ Mix the rendered tracks and any overlays into `master_audio` """
+        nchan = self.channels.Nmics
+        tracks = [self._track(soni) * self._parse_level(self.levels.get(name, 1))
+                  for name, soni in self.sonifications.items()]
+        # tracks run on past the duration by their own ring-out, so the mix
+        # is as long as the longest of them
+        mix = np.zeros((max((t.shape[0] for t in tracks), default=0), nchan))
+        for track in tracks:
+            mix[:track.shape[0]] += track
+
+        # each track's ring-out was cut relative to its own peak, so now cut
+        # the mix's relative to the mix's
+        nsamp = int(self.length * self.samprate)
+        end = nsamp + ring_out_length(mix, nsamp)
+        mix = mix[:max(end, nsamp)]
+
+        # overlays sit at their level relative to the sonifications' peak
+        vmax = np.abs(mix).max(initial=0)
+        if vmax > 0:
+            mix /= vmax
+        for audio, level in self._overlays():
+            # e.g. a tick at the end of the play range sounds in full,
+            # into the ring-out
+            if audio.shape[0] > mix.shape[0]:
+                mix = np.pad(mix, ((0, audio.shape[0] - mix.shape[0]), (0, 0)))
+            mix[:audio.shape[0]] += audio * level
+
+        # the loudest peak, including any overlays, sits at full scale, so
+        # nothing clips
+        self.master_audio = peak_to_int32(mix)
+
     def notebook_display(self, show_waveform=True):
         if not self.is_rendered:
             self.render()
 
-        has_ticks = hasattr(self, 'tick_channels')
-        if len(self.channels.labels) == 1:             
-            outfmt = np.column_stack([self.master_audio]*2)
-        else:
-            outfmt = self.master_audio[:,:2]
-        if len(self.channels.labels) > 2:
-            print("Warning: for more than two channels, only first two channels are mapped to L and R, respectively.")
-        if has_ticks:
-            # add the ticks
-            for c in range(outfmt.shape[0]):
-                outfmt[c] += self.tick_channels['0'].values*self.tick_vol / self.vmax
+        # the notebook player only supports up to stereo
+        outfmt = mixdown_stereo(self.master_audio, self.system)
         ipd.display(ipd.Audio(outfmt.T,rate=self.samprate, autoplay=False))
 
     def hear(self):
@@ -964,11 +1598,12 @@ class AudioFigure:
         For playback outside a notebook. Renders first if the figure
         has not been rendered already, then streams the mix to the
         default sound output (speakers, headphones, etc.) via
-        ``sounddevice``. Only the first two channels are played.
+        ``sounddevice``, with every channel where the device has
+        enough outputs, else mixed down (see :obj:`utilities.play_audio`).
         """
         if not self.is_rendered:
             self.render()
-        play_audio(self.master_audio / INTMAX32, self.samprate,
+        play_audio(self.master_audio / INTMAX32, self.samprate, self.system,
                    label="AudioFigure")
 
     def save(self, fname, master_volume=1.):
@@ -996,30 +1631,6 @@ class AudioFigure:
                     master_volume=master_volume)
 
         
-    def _align_audio(self, audio, expected_channels, expected_samples):
-        """
-        Helper method to guarantee the audio array perfectly matches the master track shape.
-        Pads with zeros or truncates the end if there is a mismatch.
-        """
-        # Check channel shape
-        if audio.shape[0] != expected_channels:
-            # If mono source in stereo system, duplication might be needed, 
-            # but strictly raising error for now as per original code.
-            self.remove()
-            raise ValueError(f"Channel mismatch: Source has {audio.shape[0]}, Master has {expected_channels}")
-            
-        current_samples = audio.shape[1]
-        
-        if current_samples < expected_samples:
-            # Pad with silence at the end
-            padding = np.zeros((expected_channels, expected_samples - current_samples))
-            return np.concatenate((audio, padding), axis=1)
-        elif current_samples > expected_samples:
-            # Truncate
-            return audio[:, :expected_samples]
-        
-        return audio
-
     def _apply_normalization(self, method):
         """Prevents the additive mix from causing digital clipping (>1.0 or <-1.0)."""
         if method == 'peak':

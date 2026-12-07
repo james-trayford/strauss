@@ -22,6 +22,10 @@ MAPPING_FUNCTIONS = {
     "reciprocal": get_func(np.reciprocal)
 }
 
+# Add a label attribute to each function for easier identification
+for _name, _func in MAPPING_FUNCTIONS.items():
+    _func.label = _name
+
 AVAILABLE_FUNCTIONS = ", ".join(MAPPING_FUNCTIONS)
 
 def get_presets(generator_type):

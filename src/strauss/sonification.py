@@ -17,11 +17,12 @@ from .stream import Stream
 from .notes import notes_to_freqs, rank_notes, note_to_mkey
 from .channels import audio_channels
 from .score import is_alias
-from .sources import (Events, Objects, spatial_angles, display_name,
+from .sources import (Events, Objects, spatial_angles, display_name, map_func_expression,
                       param_converters, param_lim_dict)
 from .utilities import decimals_for_range
 from .utilities import const_or_evo, nested_dict_idx_reassign, apply_fades, rescale_values, NoSoundDevice, is_notebook
-from .utilities import write_audio, ffmpeg_layout, parse_level, peak_to_int32, play_audio
+from .utilities import ring_out_length, tick_positions, tick_audio, check_tick_settings
+from .utilities import write_audio, ffmpeg_layout, parse_level, peak_to_int32, play_audio, mixdown_stereo
 from . import plotting
 from .tts_caption import render_caption
 import numpy as np
@@ -63,7 +64,8 @@ class Sonification:
     """
     def __init__(self, score, sources, generator, audio_setup='stereo',
                  caption=None, samprate=48000, declick_time=0.03,
-                 ttsmodel=None, handle_nans=None, surround_mixing=None):
+                 ttsmodel=None, handle_nans=None, surround_mixing=None,
+                 ring_out=0):
         """
         Args:
          score (:class:`~strauss.score.Score`): Sonification :obj:`Score`
@@ -98,6 +100,11 @@ class Sonification:
           channels of a surround or custom setup, :obj:`'vbap'` (the
           default) or :obj:`'cardioid'`, as for
           :class:`~strauss.channels.audio_channels`
+         ring_out (:obj:`float`) the longest the audio may run on past
+          the end of the score, in seconds, so that sounds still playing
+          there (e.g. the release of the final notes) can ring out
+          rather than be cut off.  :obj:`0` (the default) cuts the audio
+          at the end of the score.
         """
 
         # sampling rate in Hz
@@ -108,6 +115,10 @@ class Sonification:
 
         # fade duration to de-click audio
         self.declick_time = declick_time
+        # longest time sounds may ring out past the end of the score
+        self.ring_out = ring_out
+        # ticks marking steps of the time data (see add_ticks)
+        self.ticks = None
         
         # caption
         self.caption = caption
@@ -298,17 +309,20 @@ class Sonification:
            render by some integer factor.
         """
 
-        # first, clear the audio channels
-        self.clear()
+        # first, set up empty audio channels, long enough for the score
+        # and any ring-out period
+        Nsamp = int(self.samprate * self.score.length)
+        lastsamp = Nsamp - 1
+        Nbuff = Nsamp + int(self.samprate * (self.ring_out or 0))
+        Nchan = self.channels.Nmics
+        self.out_channels = {str(c): Stream(Nbuff, self.samprate, ltype='samples')
+                             for c in range(Nchan)}
         
         # determine the note played by each source and when it starts
         # (this also defaults the time mapping, if none was provided)
         notes, _ = self._assign_notes()
 
         # get some relevant numbers before iterating through sources
-        Nsamp = self.out_channels['0'].values.size
-        lastsamp = Nsamp - 1
-        Nchan = len(self.out_channels.keys())
         indices = range(0,self.sources.n_sources, downsamp)
 
         if progress:
@@ -324,6 +338,9 @@ class Sonification:
             # index note properties
             t = self.sources.mapping['time'][source]
             tsamp = int((Nsamp-1) * t)
+            if not (0 <= tsamp <= lastsamp):
+                # starts outside the audio, skip!
+                continue
             note = notes[source]
 
             # make dictionary for feeding to play function with each notes properties
@@ -362,6 +379,16 @@ class Sonification:
                                       fill_value=(y[0], y[-1]))
                     sstream.values = sstream.values * mutenv(sstream.sampfracs)
 
+            # gate an object to the stretch of time it is heard, if not all
+            # of it, ramping so the edges don't click. Read at the sample
+            # fractions of the note, as its evolving parameters are
+            gate = getattr(self.sources, 'gate', None)
+            if gate is not None:
+                gate_env = self._gate_envelope(gate, sstream.sampfracs, playlen)
+                if gate_env is None:
+                    continue
+                sstream.values = sstream.values * gate_env
+
             # place source on listener plane (quarter rotation) by default
             polar = 0.5 * np.pi
             if 'pan' in sourcemap:
@@ -380,14 +407,17 @@ class Sonification:
                 elif 'polar' in sourcemap:
                     polar   = const_or_evo(sourcemap['polar'], sstream.sampfracs) * np.pi                
 
-            # compute sample indices for truncating notes overshooting sonification length
-            trunc_note = min(playlen, lastsamp-tsamp)
+            # compute sample indices for truncating notes overshooting the buffer
+            trunc_note = min(playlen, Nbuff-tsamp)
             trunc_soni   = trunc_note + tsamp
 
             # spatialise audio by computing relative volume in each speaker
             for i in range(Nchan):
                 panenv = self.channels.mics[i].antenna(azi,polar)
                 self.out_channels[str(i)].values[tsamp:trunc_soni] += (sstream.values*panenv)[:trunc_note]
+
+        if Nbuff > Nsamp:
+            self._trim_ring_out(Nsamp)
 
         # produce mono audio of caption, if one is provided
         if str(self.caption or '').strip():
@@ -414,6 +444,53 @@ class Sonification:
             for c in range(Nchan):
                 self.caption_channels[str(c)] = Stream(0, self.samprate) 
 
+
+    def _trim_ring_out(self, Nsamp, threshold=-60):
+        """ Truncate the period where the audio dies away
+
+        Args:
+          Nsamp (:obj:`int`): samples in the score, before the ring-out
+          threshold (`optional`, :obj:`float`): level, in dB relative to
+            the peak, below which the audio is taken to have died away
+        """
+        values = np.column_stack([c.values for c in self.out_channels.values()])
+        end = Nsamp + ring_out_length(values, Nsamp, threshold)
+        for c in self.out_channels:
+            trimmed = Stream(end, self.samprate, ltype='samples')
+            trimmed.values[:] = self.out_channels[c].values[:end]
+            self.out_channels[c] = trimmed
+
+    def _gate_envelope(self, gate, sampfracs, playlen):
+        """ Gain curve gating an object to the period in the play range
+
+        Args:
+          gate (:obj:`tuple`): (start, end) of the stretch heard, as
+            fractions of the object's lifetime. An edge at or beyond the
+            lifetime is left open, so the object starts or rings out as
+            it would ungated.
+          sampfracs (:obj:`ndarray`): sample fractions of the note
+          playlen (:obj:`int`): length of the note in samples
+
+        Returns:
+          env (:obj:`ndarray` or :obj:`None`): the gain at each sample,
+            or :obj:`None` where nothing is heard
+        """
+        f0, f1 = gate
+        if f0 >= f1:
+            return None
+        ramp = self.declick_time * self.samprate / max(playlen, 1)
+        # ramps sit inside the stretch heard, shortened to fit it
+        ramp = min(ramp, 0.5*(f1 - f0))
+        x, y = [], []
+        if f0 > 0:
+            x += [f0, f0 + ramp]
+            y += [0., 1.]
+        if f1 < 1:
+            x += [f1 - ramp, f1]
+            y += [1., 0.]
+        if not x:
+            return np.ones_like(sampfracs)
+        return np.interp(sampfracs, x, y, left=y[0], right=y[-1])
 
     def _check_can_tabulate(self):
         """Check the sources carry the mapped values a table needs."""
@@ -550,10 +627,11 @@ class Sonification:
     def _with_units(self, table):
         """Label a table's columns with the units of their contents.
 
-        Columns become a two-level :obj:`pandas.MultiIndex` of name and
-        unit, so that units travel with the table rather than living in
-        its formatting - they survive `to_csv`, and are read back with
-        `header=[0,1]`.
+        Columns are a three-level :obj:`pandas.MultiIndex` with name,
+        unit and any transform, so that units stored per column rather
+        than formatting every entry. This persists with `to_csv`, and is
+        read back with `header=[0,1,2]`. The transform notes any mapping
+        function applied to input data to give values, e.g. `'-log10(x)'`.
 
         Note:
           Columns holding no numerical quantity (e.g. `source`, `note`)
@@ -567,24 +645,29 @@ class Sonification:
           table (:obj:`pandas.DataFrame`): the same table, with name and
           unit columns
         """
-        names, units = [], []
+        names, units, transforms = [], [], []
         for column in table.columns:
             if column.endswith('_input'):
                 # input values are the data as given, in the user's own units
                 key = column[:-len('_input')]
+                # note any transform (e.g. '-log10(x)')
+                expr = map_func_expression(
+                    getattr(self.sources, 'map_funcs', {}).get(key))
                 names.append(f'{display_name(key)} (input)')
+                transforms.append('' if expr is None else f'as {expr}')
                 units.append('')
             else:
                 names.append(display_name(column))
                 unit = self._param_unit(column)
                 # bracket it, to read as a unit rather than as a second name
                 units.append(f'[{unit}]' if unit else '')
+                transforms.append('')
 
-        table.columns = pd.MultiIndex.from_arrays([names, units])
+        table.columns = pd.MultiIndex.from_arrays([names, units, transforms])
 
         return table
 
-    def event_table(self, include_input=False):
+    def event_table(self, include_input=False, include_unheard=False):
         """Tabulate the events of the sonification.
 
         Produces a table with a row per event, giving the name of the
@@ -616,7 +699,13 @@ class Sonification:
         Args:
           include_input (`optional`, :obj:`bool`): if True, also give the
             input data value of each parameter, before mapping, in a
-            column suffixed `'_input'`.
+            column suffixed `'_input'`. Time is given after any mapping
+            function, in the units of an :class:`AudioFigure`'s play
+            range.
+          include_unheard (`optional`, :obj:`bool`): if True, also give
+            the events outside the time an :class:`AudioFigure` plays,
+            which are not heard, flagged in an `Unheard` column. These
+            have no time or mapped values, only names and input values.
 
         Returns:
           table (:obj:`pandas.DataFrame`): one row per event
@@ -662,20 +751,77 @@ class Sonification:
                 table[key] = self._display_values(
                     key, np.asarray(self.sources.mapped_samples[key]))
             if include_input:
-                table[f'{key}_input'] = np.asarray(self.sources.raw_mapping[key])
+                table[f'{key}_input'] = self._input_values(
+                    key, self.sources.raw_mapping[key])
 
-
-        table = pd.DataFrame(table).sort_values('time', kind='stable',
-                                                ignore_index=True)
+        table = pd.DataFrame(table)
+        if include_unheard:
+            table = self._with_unheard(table, include_input,
+                                       self.sources.outside.get('names')
+                                       if getattr(self.sources, 'outside', None) else None)
+        table = table.sort_values('time', kind='stable', ignore_index=True)
         # order by frequency not alphabetically, as octave starts at C!
         if report_notes:
             table['note'] = pd.Categorical(table['note'],
                                            categories=rank_notes(notes), ordered=True)
         table = self._with_units(self._round_numbers(table))
         if report_notes:
-            table.attrs['note_frequency'] = notes_to_freqs(table['Note'].to_numpy().ravel())
+            heard = table['Note'].notna().to_numpy().ravel()
+            freqs = np.full(heard.size, np.nan)
+            freqs[heard] = notes_to_freqs(table['Note'].to_numpy().ravel()[heard])
+            table.attrs['note_frequency'] = freqs
 
         return table
+
+    def _input_values(self, key, values):
+        """ Input values of a parameter, as reported in tables
+
+        Given after any mapping function, as the values actually mapped
+        (for time, the units it is placed in, e.g. on an
+        :class:`AudioFigure`'s play range).
+        """
+        values = np.asarray(values)
+        if key in getattr(self.sources, 'map_funcs', {}):
+            values = np.asarray(self.sources._apply_map_funcs(key, values.astype(float)))
+        return values
+
+    def _with_unheard(self, table, include_input, names=None):
+        """ Add rows for the data outside the play time to the table
+
+        Rows have no time or mapped values, as they are not heard:
+        only input values any name and obj:`True` in an `Unheard`
+        column to distinguish them.
+
+        Args:
+          table (:obj:`pandas.DataFrame`): the table of what is heard
+          include_input (:obj:`bool`): whether to give input values
+          names (`optional`, :obj:`list`): name of each unheard row
+
+        Returns:
+          table (:obj:`pandas.DataFrame`): with the unheard rows added
+        """
+        table['unheard'] = False
+        outside = getattr(self.sources, 'outside', None) or {'data': {}}
+        data = outside['data']
+        n = len(next(iter(data.values()))) if data else 0
+        if not n:
+            return table
+
+        rows = {'time': np.full(n, np.nan), 'unheard': np.ones(n, dtype=bool)}
+        if (names is not None) and ('source' in table):
+            rows['source'] = names
+        if include_input:
+            for key, values in data.items():
+                column = f'{key}_input'
+                if column in table:
+                    rows[column] = self._input_values(key, values)
+        rows = pd.DataFrame(rows)
+
+        # keep flags and counts as such, now some rows have none
+        for column, dtype in (('missing', 'boolean'), ('merged', 'Int64')):
+            if column in table:
+                table[column] = table[column].astype(dtype)
+        return pd.concat([table, rows], ignore_index=True)
 
     def _resolve_source(self, source=None):
         """Resolve a source name or index, defaulting to a lone source.
@@ -699,7 +845,7 @@ class Sonification:
 
         return self.sources.source_index(source)
 
-    def object_table(self, source=None, include_input=False):
+    def object_table(self, source=None, include_input=False, include_unheard=False):
         """Tabulate the evolution of one object of the sonification.
 
         Produces a table for a single source, with a row per point in
@@ -725,7 +871,13 @@ class Sonification:
             where the sonification has only one source.
           include_input (`optional`, :obj:`bool`): if True, also give the
             input data value of each parameter, before mapping, in a
-            column suffixed `'_input'`.
+            column suffixed `'_input'`. Time is given after any mapping
+            function, in the units of an :class:`AudioFigure`'s play
+            range.
+          include_unheard (`optional`, :obj:`bool`): if True, also give
+            the points outside the time an :class:`AudioFigure` plays,
+            which are not heard, flagged in an `Unheard` column. These
+            have no time or mapped values, only input values.
 
         Returns:
           table (:obj:`pandas.DataFrame`): one row per point in the
@@ -769,11 +921,13 @@ class Sonification:
                 table[key] = self._display_values(
                     key, _down_column(self.sources.mapped_samples[key][index]))
             if include_input:
-                table[f'{key}_input'] = _down_column(self.sources.raw_mapping[key][index])
+                table[f'{key}_input'] = self._input_values(
+                    key, _down_column(self.sources.raw_mapping[key][index]))
 
-
-        table = pd.DataFrame(table).sort_values('time', kind='stable',
-                                                ignore_index=True)
+        table = pd.DataFrame(table)
+        if include_unheard:
+            table = self._with_unheard(table, include_input)
+        table = table.sort_values('time', kind='stable', ignore_index=True)
         table = self._with_units(self._round_numbers(table))
 
         notes, _ = self._assign_notes()
@@ -998,37 +1152,97 @@ class Sonification:
                                         preview_fps, max_panels, ffmpeg_output,
                                         waveform, **kwargs)
 
-    def add_ticks(self, increment, duration=0.04, tick_vol=0.25):
-        # TODO this should probably use a dedicated generator...
+    def add_ticks(self, increment=None, duration=0.04, level=0.25, tick_vol=None):
+        """ Add ticks marking prescribed steps along the time axis
 
-        # add tick volume to Sonification object
-        self.tick_vol = tick_vol
-        
-        tick_samples = 2*(np.random.random(self.out_channels['0'].values.shape)-0.5)
-        k = 'time'
-        if k not in self.sources.lims.keys():
-            k = 'time_evo'
-            if k not in self.sources.lims.keys():
-                raise Exception("""
-                Sonification doesn't have a time base! only sonifications with a 'time'
-                or 'time_evo' mapping can have time increment ticks...
-                """)
-        inc = self.score.length*rescale_values(self.sources.lims[k][0]+increment,
-                                               self.sources.lims[k],
-                                               self.sources.plims[k])
-        self.t_per_inc = np.linspace(0, self.score.length/inc, tick_samples.shape[0])
-        self.tdur_per_inc = inc/duration
-        tickenv = np.clip(1/self.tdur_per_inc - self.t_per_inc%1, 0, np.inf)
-        tickenv /= tickenv.max()
-        tick_samples = tick_samples*tickenv
-        Nchan = len(self.out_channels.keys())
-        self.tick_channels = {}
-        for i in range(Nchan):
-            panenv = self.channels.mics[i].antenna(0, 0.5*np.pi)
-            self.tick_channels[str(i)] = Stream(tick_samples.size, self.samprate, ltype='samples')
-            self.tick_channels[str(i)].values += tick_samples * panenv
+        Ticks are transient sounds, analogous to ticks on a visual axis,
+        and mixed into the sonification's audio on output (:meth:`save`,
+        :meth:`hear`, :meth:`notebook_display`), at multiples of
+        `increment` across the range of the input time data, or at
+        given positions. Calling this again replaces ticks. As for
+        :meth:`AudioFigure.add_ticks`.
 
-                
+        Args:
+          increment (`optional`, :obj:`float` or iterable): step between
+            ticks, in units of the time-mapped input data :obj:`'time'`
+            (or :obj:`'time_evo'`), after any mapping function, or the
+            tick positions themselves, with those outside the time range
+            dropped. Chosen automatically if unspecified
+          duration (`optional`, :obj:`float`): length of each tick in
+            seconds
+          level (`optional`, :obj:`float` or :obj:`str`): tick volume
+            relative to the loudest peak of the sonification, as an
+            amplitude from 0 to 1 or a string in decibels, e.g.
+            :obj:`'-12 dB'`
+          tick_vol (`optional`, :obj:`float`): deprecated alias of
+            `level`
+
+        Raises:
+          ValueError: if `increment` or `duration` is not positive
+        """
+        if tick_vol is not None:
+            warnings.warn("'tick_vol' is deprecated, use 'level'.",
+                          DeprecationWarning, stacklevel=2)
+            level = tick_vol
+        increment = check_tick_settings(increment, duration)
+        self.ticks = {'increment': increment, 'duration': duration,
+                      'level': level, 'muted': False}
+
+    def mute_ticks(self, mute=True):
+        """ Mute (or unmute) the ticks, keeping their settings
+
+        Args:
+          mute (`optional`, :obj:`bool`): :obj:`False` to unmute
+        """
+        if not getattr(self, 'ticks', None):
+            raise ValueError("The sonification has no ticks, see add_ticks.")
+        self.ticks['muted'] = bool(mute)
+
+    def remove_ticks(self):
+        """ Remove the ticks and their settings (see :meth:`add_ticks`) """
+        self.ticks = None
+
+    def get_tick_times(self):
+        """ Get where the ticks fall
+
+        Returns:
+          values (:obj:`ndarray`): each tick, in the input time units
+          times (:obj:`ndarray`): each tick, in seconds of the audio
+            (after any caption)
+
+        Raises:
+          ValueError: if there are no ticks, no time mapping to place
+            them on, or they would fall closer together than their
+            duration
+        """
+        if not getattr(self, 'ticks', None):
+            raise ValueError("The sonification has no ticks, see add_ticks.")
+        lims = getattr(self.sources, 'lims', {})
+        k = next((k for k in ('time', 'time_evo') if k in lims), None)
+        if k is None:
+            raise ValueError("Sonification doesn't have a time base! Only "
+                             "sonifications with a 'time' or 'time_evo' "
+                             "mapping can have ticks.")
+        lo, hi = sorted(lims[k])
+        inc = self.ticks['increment']
+        values = tick_positions(lo, hi, inc)
+        times = self.score.length * np.asarray(
+            rescale_values(values, lims[k], self.sources.plims[k]), dtype=float)
+        if (values.size > 1) and (np.diff(np.sort(times)).min() < self.ticks['duration']):
+            spacing = "at those positions" if np.ndim(inc) > 0 else f"every {inc}"
+            raise ValueError(f"Ticks {spacing} would fall closer together "
+                             f"than their {self.ticks['duration']} s duration. "
+                             "Use a larger increment.")
+        return values, times
+
+    def _make_ticks(self):
+        """ Make the tick audio, as (samples, channels), peaking at 1 """
+        _, times = self.get_tick_times()
+        # ticks sound from the front centre
+        panenv = np.array([self.channels.mics[i].antenna(0, 0.5*np.pi)
+                           for i in range(len(self.out_channels))])
+        return tick_audio(times, self.ticks['duration'], self.samprate, panenv)
+
     def save_stereo(self, fname, master_volume=1.):
         """ Save stereo or mono sonifications
         
@@ -1180,14 +1394,13 @@ class Sonification:
         """ plot the waveforms and embed player in the notebook
 
         Show waveforms and embed an audio player in the python
-        notebook for direct playback. the notebook player only
-        supports up to stereo, so if more than two channels, only the
-        first two are used as left and right.
+        notebook for direct playback. The notebook player only
+        supports up to stereo, so more channels are mixed down (see
+        :obj:`utilities.mixdown_stereo`).
         """
 
         time = self.out_channels['0'].samples / self.out_channels['0'].samprate
 
-        has_ticks = hasattr(self, 'tick_channels')
         channels = []
         fig = plt.figure(figsize=(18,12))
         vmax = 0.
@@ -1219,18 +1432,8 @@ class Sonification:
                 plt.gca().get_yaxis().set_visible(False)
             plt.show()
         
-        if len(self.channels.labels) == 1:             
-            # we have used 48000 Hz everywhere above as standard, but to quickly hear the sonification sped up / slowed down,
-            # you can modify the 'rate' argument below (e.g. multiply by 0.5 for half speed, by 2 for double speed, etc)
-            outfmt = np.column_stack(channels*2).T / vmax
-        else:
-            outfmt = np.column_stack(channels[:2]).T / vmax
-        if len(self.channels.labels) > 2:
-            print("Warning: for more than two channels, only first two channels are mapped to L and R, respectively.")
-        if has_ticks:
-            # add the ticks
-            for c in range(outfmt.shape[0]):
-                outfmt[c] += self.tick_channels['0'].values*self.tick_vol / vmax
+        # the same mix as save, with fades and any ticks
+        outfmt = mixdown_stereo(self._make_out_array(), self.channels.setup).T
         display(ipd.Audio(outfmt,rate=self.out_channels['0'].samprate, autoplay=False))
         
     def hear(self):
@@ -1239,12 +1442,13 @@ class Sonification:
         If available, use the ``sounddevice`` module to stream the
         sonification, with any caption and ticks, to the sound device
         directly (speakers, headphones, etc.) via the underlying
-        ``PortAudio`` C-library. Currently only supports up to stereo.
+        ``PortAudio`` C-library, with every channel where the device has
+        enough outputs, else mixed down (see :obj:`utilities.play_audio`).
         The sonification is rendered first if needed.
         """
         if not self.is_rendered:
             self.render()
-        play_audio(self._make_out_array(), self.samprate)
+        play_audio(self._make_out_array(), self.samprate, self.channels.setup)
 
     def _make_seamless(self, overlap_dur=0.05):
         """ Make a seamlessly looping audio signal.
@@ -1269,7 +1473,7 @@ class Sonification:
         """Mix the rendered channels into one array for output
 
         Joins the caption (if embedded) to the faded sonification
-        audio, and adds any ticks, at `tick_vol` relative to the loudest
+        audio, and adds any ticks, at their `level` relative to the loudest
         peak of the amplitude.
 
         Args:
@@ -1295,11 +1499,16 @@ class Sonification:
         if vmax > 0:
             chans /= vmax
 
-        if hasattr(self, 'tick_channels'):
-            # ticks follow any caption, so they line up with the end
-            for c in range(chans.shape[1]):
-                ticks = self.tick_channels[str(c)].values*self.tick_vol
-                chans[-ticks.size:, c] += ticks
+        ticks = getattr(self, 'ticks', None)
+        if ticks and not ticks['muted']:
+            # ticks follow any caption
+            audio = self._make_ticks() * parse_level(ticks['level'])
+            offset = chans.shape[0] - self.out_channels['0'].values.size
+            end = offset + audio.shape[0]
+            if end > chans.shape[0]:
+                # a tick at the very end sounds in full
+                chans = np.pad(chans, ((0, end - chans.shape[0]), (0, 0)))
+            chans[offset:end] += audio
 
         # ticks can add to the peak, so bring it back to 1
         vmax = np.abs(chans).max()
