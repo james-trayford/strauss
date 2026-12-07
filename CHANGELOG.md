@@ -44,7 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Object` is coloured separately and named in a legend.
 - Mapping plots are drawn in the STRAUSS colours, via `theme='dark'` (default) or
   `theme='light'`, or a dict giving the theme's own `bg`, `fg` and `series` colours
-  (`strauss.plotting.PLOT_THEMES`). Text is set in a sans serif, titles in bold italic and
+  (`strauss.plotting.PLOT_THEMES`). `strauss.set_plot_theme('light')` changes the default
+  for plots and animations not given a `theme`, e.g. at the top of a notebook. Text is set in a sans serif, titles in bold italic and
   tick numbers monospaced, using Lato and Sometype Mono where installed.
 - Mapping plot panels default to 6 x 3.5 inches (`strauss.plotting.PANEL_SIZE`), and every
   axis with a scale keeps at least 3 ticks (`MIN_TICKS`) where they fit - a frequency over
@@ -148,6 +149,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Figure mapping plots share an x axis spanning all sonifications, with the play range
   highlighted (what is outside it is faded). Animations run on through the ring-out, the
   playhead stopping at the end of the play range.
+- `AudioFigure.print_timeline(width=60)` (and top-level `strauss.print_timeline`) prints
+  a text block diagram of the timeline: a row per sonification, filled from its first time
+  to its last, `█` inside the play range and `░` outside it, with the play range
+  bracketed above and below. Sonifications fitted to the play range are marked `(fit)`.
 - A custom channel layout can be given as a dict in place of the setup name, to `audio_channels`
   (`setup`), `Sonification` (`audio_setup`), `AudioFigure` (`system`) and `strauss.sonify`
   (`channels`). `setup='custom'` with `custom_setup` still works for `audio_channels`.
@@ -189,6 +194,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   players without AAC support (e.g. VS Code's notebooks). The default `'aac'` is the
   most widely playable, so is used as before. Video formatting options could expand
   later.
+- An object with no pitch mapping, played as a chord by a copy per note (e.g. the
+  `flute_section` style), is now treated as one source with several `voices`
+  (`Source.voices`): plotted and animated as one line, and just listed once by `list_tables`,
+  where table `attrs` list the chord's notes.
 
 - The text-to-speech extra is now `pip install strauss[speech]`, with `[TTS]` and
   `[AI-TTS]` kept as aliases installing exactly the same engines. On Python 3.13 they

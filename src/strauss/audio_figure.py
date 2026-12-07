@@ -282,6 +282,8 @@ class AudioFigure:
         self.calls = {}
         # each sonification's window on the shared time axis (start, end)
         self.windows = {}
+        # each sonification's time data on that axis, for print_timeline
+        self.times = {}
         # the time's input limits for each sonification's last render, by
         # name, mapped onto the output audio duration
         self.time_lims = {}
@@ -381,12 +383,13 @@ class AudioFigure:
                 # a single data array has no time data of its own
                 'implicit_time': len(args) == 1}
 
-        _sonification, window, lims = self._build(sonpars, style, args, call)
+        _sonification, window, lims, times = self._build(sonpars, style, args, call)
 
         name = self.add(_sonification, name=sonpars["name"], level=sonpars["level"])
         self.figure_hashes[current_hash] = name
         self.calls[name] = call
         self.windows[name] = window
+        self.times[name] = times
         self.time_lims[name] = lims
         self._check_time_functions(name)
 
@@ -521,6 +524,8 @@ class AudioFigure:
           window (:obj:`tuple` or :obj:`None`): its window
           lims (:obj:`tuple` or :obj:`None`): the input time limits
             mapped onto the duration, :obj:`None` where there are none
+          times (:obj:`ndarray` or :obj:`None`): its time data, after
+            any time mapping functions, :obj:`None` where there is none
         """
         data_maps = [m for m in style.map if m.fixed is None]
         fixed_maps = [m for m in style.map if m.fixed is not None]
@@ -541,6 +546,7 @@ class AudioFigure:
 
         # with a single data array, the point index stands in for time
         tdx, tvals, window = _time_window(data_maps, args)
+        times = tvals
 
         # the input time limits mapped onto the figure's duration
         if (window is None) or not np.all(np.isfinite(window)):
@@ -684,12 +690,16 @@ class AudioFigure:
             # the time limits replace any input range, which set the window
             in_lims[data_maps[tdx].output] = lims
         
+        voices = 1
         if 'pitch' not in to_map:
             to_map.append('pitch')
             origin['pitch'] = 'auto'
 
             if style.sources == 'objects':
+                # the object plays a chord, using a copy per
+                # note, registered as voices of a single source
                 nnote = len(style.notes)
+                voices = nnote
                 for k in map_data.keys():
                     # Use a list of arrays for Objects
                     map_data[k] = [map_data[k]]*nnote
@@ -742,6 +752,7 @@ class AudioFigure:
        
         _sources = getattr(sources, style.sources.capitalize())(to_map, handle_nans=handle_nans)
         _sources.origin = origin
+        _sources.voices = voices
 
         # report angles in whatever units they were given in, or in degrees
         # where neither the user nor the style expressed a preference
@@ -807,12 +818,79 @@ class AudioFigure:
             handle_nans=handle_nans,
         )
 
-        return _sonification, window, lims
+        return _sonification, window, lims, times
     
     
     def list_sonifications(self):
         for i, k in enumerate(self.sonifications.keys()):
             print(f"\t{i+1}.\t {k}")
+
+    def print_timeline(self, width=80):
+        """ Print a block diagram of the sonifications on the time axis
+
+        A row per sonification, spanning the play range and every
+        sonification's data. Each character covers an equal stretch of
+        time, filled from the sonification's first time to its last
+        (events may still be sounding between them): `█` where any of
+        that time is inside the play range, so heard, and `░` where it
+        is all outside it. The play range is bracketed above and below
+        the rows.
+
+        A sonification fitted to the play range (`time_scaling='fit'`,
+        or a later one given a single data array) is drawn as heard,
+        with data stretched over the play range, and marked `(fit)`.
+        One with no time data yet is marked as `(no time data)`.
+
+        Args:
+          width (`optional`, :obj:`int`): Num. chars representing time axis
+        """
+        prange = self.get_play_range()
+        if prange is None:
+            print("No sonification has time data to place on a timeline.")
+            return
+        lo, hi = prange
+        extent = self._windows_extent()
+        start, end = (lo, hi) if extent is None else (min(lo, extent[0]),
+                                                      max(hi, extent[1]))
+
+        def column(t):
+            return np.clip(((np.asarray(t) - start) / (end - start)
+                            * width).astype(int), 0, width - 1)
+        first, last = column(lo), column(hi)
+
+        rows = {}
+        for name, soni in self.sonifications.items():
+            times, window = self.times.get(name), self.windows.get(name)
+            if (times is None) or (window is None) or not np.all(np.isfinite(window)):
+                rows[f"{name} (no time data)"] = ' '*width
+                continue
+            times = times[np.isfinite(times)]
+            label = name
+            if self._time_scaling(name) == 'fit':
+                # stretched from its own window over the play range
+                frac = ((times - window[0]) / (window[1] - window[0])
+                        if window[1] > window[0] else np.full(times.shape, 0.5))
+                times = lo + frac*(hi - lo)
+                label = f"{name} (fit)"
+            # its data's span, heard where that overlaps the play range,
+            # so a character holding any heard time is drawn heard
+            t0, t1 = times.min(), times.max()
+            row = np.full(width, ' ')
+            row[column(t0):column(t1) + 1] = '░'
+            if max(t0, lo) <= min(t1, hi):
+                row[column(max(t0, lo)):column(min(t1, hi)) + 1] = '█'
+            rows[label] = ''.join(row)
+
+        pad = max(len(label) for label in rows) + 2
+        bracket = lambda left, right: (' '*(pad + first) + left
+                                       + '─'*max(last - first - 1, 0)
+                                       + (right if last > first else ''))
+        print(f"play range {lo:.4g} - {hi:.4g} over {self.length:g} s, "
+              f"of {start:.4g} - {end:.4g} shown")
+        print(bracket('┌', '┐'))
+        for label, row in rows.items():
+            print(f"{label:<{pad}}{row}")
+        print(bracket('└', '┘'))
 
     def _get_sonification(self, name=None):
         """Look up one of the figure's sonifications by name.
@@ -1087,12 +1165,15 @@ class AudioFigure:
                 continue
 
             notes, _ = soni._assign_notes()
-            for sname, note in zip(soni.sources.names, notes):
-                print(f"\t\t - {sname} ({note})")
+            # sources voicing a whole chord group their notes
+            voices = soni.sources.voices
+            for i in range(0, soni.sources.n_sources, voices):
+                print(f"\t\t - {soni.sources.names[i]} "
+                      f"({' '.join(notes[i:i+voices])})")
 
     def rename(self, old, new):
         dicts = [self.sonifications, self.levels, self.styles, self.calls,
-                 self.windows, self.time_lims]
+                 self.windows, self.times, self.time_lims]
         for d in dicts:
             if old in d:
                 # rebuilt to keep the order sonifications were added
@@ -1264,7 +1345,7 @@ class AudioFigure:
         if name in self.sonifications:
             del self.sonifications[name]
         for d in (self.levels, self.styles, self.calls, self.windows,
-                  self.time_lims):
+                  self.times, self.time_lims):
             d.pop(name, None)
         # so that sonifying the same data again adds it afresh
         self.figure_hashes = {h: n for h, n in self.figure_hashes.items()
@@ -1458,7 +1539,7 @@ class AudioFigure:
                 continue
             call = self.calls[name]
             sonpars, style, args = self._prepare(call['args'], call['kwargs'])
-            soni, window, lims = self._build(sonpars, style, args, call, name=name)
+            soni, window, lims, _ = self._build(sonpars, style, args, call, name=name)
             soni.samprate = self.samprate
             soni.system = self.system
             soni.ring_out = self.ring_out

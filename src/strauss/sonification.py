@@ -837,7 +837,8 @@ class Sonification:
           KeyError: if omitted where there is more than one source.
         """
         if source is None:
-            if self.sources.n_sources > 1:
+            # one source may be played by several voices of a chord
+            if self.sources.n_sources > self.sources.voices:
                 raise KeyError("Sonification has more than one source, so a "
                                "'source' is needed. Choose from: "
                                f"{self.sources.names}")
@@ -863,7 +864,8 @@ class Sonification:
           where one was asked for. The note the
           object plays, its frequency in Hz, and its name, are given by
           the `note`, `note_frequency` and `source` entries of the
-          table's `attrs`.
+          table's `attrs`. A source played as a chord, by a voice per
+          note, gives a list of notes and frequencies.
 
         Args:
           source (`optional`, :obj:`str` or :obj:`int`): name or index
@@ -932,13 +934,23 @@ class Sonification:
 
         notes, _ = self._assign_notes()
         table.attrs['source'] = self.sources.names[index]
+        # a source voicing a chord sounds every note 
+        voices = self.sources.voices
+        if voices > 1:
+            first = index - index % voices
+            notes = notes[first:first + voices]
+        else:
+            notes = [notes[index]]
+        def one_or_all(values):
+            return values[0] if len(values) == 1 else list(values)
         # a spoken phrase has no meaningful pitch
         if self.generator.sounds_have_pitch:
-            table.attrs['note'] = notes[index]
-            table.attrs['note_frequency'] = float(notes_to_freqs([notes[index]])[0])
-        samples = self._sample_names([notes[index]])
+            table.attrs['note'] = one_or_all(notes)
+            table.attrs['note_frequency'] = one_or_all(
+                [float(f) for f in notes_to_freqs(notes)])
+        samples = self._sample_names(notes)
         if samples is not None:
-            table.attrs['call' if self._called else 'sample'] = samples[0]
+            table.attrs['call' if self._called else 'sample'] = one_or_all(samples)
 
         return table
 
@@ -1043,7 +1055,7 @@ class Sonification:
 
 
     def plot_mapping(self, show=True, panel_size=plotting.PANEL_SIZE, min_tick_points=20,
-                     title=None, per_source=False, group_gap=0.35, theme='dark',
+                     title=None, per_source=False, group_gap=0.35, theme=None,
                      waveform=False):
         """Plot each mapped parameter against the input data it came from.
 
@@ -1091,7 +1103,8 @@ class Sonification:
             panel's height
           theme (`optional`, :obj:`str` or :obj:`dict`): the theme
             used to plot: `'dark'` or `'light'`, or a theme of its own -
-            see :func:`strauss.plotting.plot_theme`
+            see :func:`strauss.plotting.plot_theme`. If `None`, the
+            default is set by :func:`strauss.set_plot_theme`
           waveform (`optional`, :obj:`bool`): add a bare panel below
             showing the rendered audio's waveform, its channels summed
             and scaled to peak at the panel's edges

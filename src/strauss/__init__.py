@@ -3,6 +3,7 @@
 This module provides a toolkit for *sonification*, i.e. the representation of data using sound."""
 
 from .audio_figure import AudioFigure, get_style
+from .plotting import set_plot_theme
 from contextvars import ContextVar
 
 __version__ = "1.0.3"
@@ -64,6 +65,10 @@ def get_play_range():
     """Get the current figure's play range, see :meth:`AudioFigure.get_play_range`."""
     fig = _get_current_figure()
     return fig.get_play_range()
+
+def print_timeline(width=60):
+    """Print the current figure's timeline, see :meth:`AudioFigure.print_timeline`."""
+    _get_current_figure().print_timeline(width)
 
 def list_sonifications():
     fig = _get_current_figure()

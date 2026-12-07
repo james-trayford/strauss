@@ -123,24 +123,43 @@ PLOT_THEMES = {
                          '#00805d', '#6a4c93', '#b0588d']},
 }
 
+# theme used where a plot isn't given one, set by :func:`set_plot_theme`
+DEFAULT_THEME = 'dark'
+
 # titles in a heavy italic sans serif, following branding
 TITLE_FONT = {'family': 'sans-serif', 'weight': 'bold', 'style': 'italic'}
 
 
-def plot_theme(theme):
+def set_plot_theme(theme):
+    """Set the theme of plots and animations not given one, e.g.
+    `'light'` for a notebook with a light background.
+
+    Args:
+      theme (:obj:`str` or :obj:`dict`): the theme, as for
+        :func:`plot_theme`
+    """
+    global DEFAULT_THEME
+    plot_theme(theme)
+    DEFAULT_THEME = theme
+
+
+def plot_theme(theme=None):
     """The colours of a mapping plot theme.
 
     Args:
-      theme (:obj:`str` or :obj:`dict`): the name of one of
+      theme (`optional`, :obj:`str` or :obj:`dict`): the name of one of
         `PLOT_THEMES`, or a theme of its own, giving the background
         `'bg'`, the foreground `'fg'` for text and axes, and the
-        `'series'` of colours for sources to cycle through
+        `'series'` of colours for sources to cycle through. If `None`,
+        the default set by :func:`set_plot_theme` (`'dark'` unless set)
 
     Returns:
       theme (:obj:`dict`): the theme, with the `'shade'` of
       alternate pitch bins added, a touch off the background
     """
     from matplotlib.colors import to_rgb
+    if theme is None:
+        theme = DEFAULT_THEME
     if isinstance(theme, str):
         if theme not in PLOT_THEMES:
             raise ValueError(f"Unknown plot theme '{theme}', not one of "
@@ -805,8 +824,9 @@ def _mapping_tables(soni):
     if isinstance(soni.sources, Events):
         full = [soni.event_table(include_input=True, include_unheard=True)]
     else:
+        # if chords is voiced using one source, tabulate the once
         full = [soni.object_table(i, include_input=True, include_unheard=True)
-                for i in range(soni.sources.n_sources)]
+                for i in range(0, soni.sources.n_sources, soni.sources.voices)]
     tables, outside = [], []
     for table in full:
         out = _column(table, 'Unheard').astype(bool)
@@ -817,7 +837,7 @@ def _mapping_tables(soni):
 
 
 def plot_mapping(soni, show=True, panel_size=PANEL_SIZE, min_tick_points=20,
-                 title=None, per_source=False, group_gap=0.35, theme='dark',
+                 title=None, per_source=False, group_gap=0.35, theme=None,
                  waveform=False):
     """Draw :meth:`strauss.sonification.Sonification.plot_mapping`
     for the sonification `soni`, which documents the arguments."""
@@ -846,7 +866,7 @@ def plot_mapping(soni, show=True, panel_size=PANEL_SIZE, min_tick_points=20,
     return fig
 
 
-def mapping_spec(soni, per_source=False, theme='dark'):
+def mapping_spec(soni, per_source=False, theme=None):
     """What does :func:`plot_mapping` do: the tables, the
     parameters with a panel, what's plotted against them, and how each
     event or object is assigned by the `theme`. Returned as a dict
@@ -857,7 +877,8 @@ def mapping_spec(soni, per_source=False, theme='dark'):
     is_events = isinstance(sources, Events)
     origin = getattr(sources, 'origin', {})
     tables, outside = _mapping_tables(soni)
-    names = list(sources.names)
+    names = list(sources.names)[::sources.voices]
+    n_sources = len(tables) if not is_events else sources.n_sources
 
     xkey = 'time' if is_events else 'time_evo'
     if xkey not in sources.mapped_quantities:
@@ -900,7 +921,7 @@ def mapping_spec(soni, per_source=False, theme='dark'):
     # only go by source where there is no time to draw them against
     by_source = not is_events and xkey is None
     per_source = per_source and not is_events and not by_source
-    n_panels = sources.n_sources if per_source else 1
+    n_panels = n_sources if per_source else 1
 
     cycle = theme['series']
     def colour(i):
@@ -915,9 +936,9 @@ def mapping_spec(soni, per_source=False, theme='dark'):
 
     # a legend naming the objects by colour (events share a colour, so
     # need none)
-    if not is_events and not per_source and sources.n_sources > 1:
+    if not is_events and not per_source and n_sources > 1:
         handles = [plt.Line2D([], [], color=colour(i), ls=style(i), label=names[i])
-                   for i in range(sources.n_sources)]
+                   for i in range(n_sources)]
     else:
         handles = None
     return {'keys': keys, 'tables': tables, 'outside': outside,
@@ -983,7 +1004,7 @@ def animate_mapping(soni, fname=None, fps=30, dpi=100, highlight=0.5,
         soni.render()
 
     # settle the panels before drawing, so the figure is drawn once
-    theme = kwargs.get('theme', 'dark')
+    theme = kwargs.get('theme')
     spec = fit_panels(
         mapping_spec(soni, kwargs.get('per_source', False), theme),
         max_panels,
@@ -1171,7 +1192,7 @@ def draw_mapping(soni, fig, spec, panel_size, group_gap, min_tick_points,
         if by_source:
             # objects holding one value each have nothing to draw against
             # time, so go by source instead
-            xs = [np.arange(sources.n_sources, dtype=float)]
+            xs = [np.arange(len(ydata), dtype=float)]
             ys = [np.array([y[0] for y in ydata])]
             heard = [np.array([v[0] for v in shown])] if key != 'pitch' else None
         else:
@@ -1436,7 +1457,7 @@ def finish_mapping(info, title_gap=0.12):
 
 
 def plot_columns(columns, show=True, panel_size=PANEL_SIZE, title=None,
-                 theme='dark', group_gap=0.35, per_source=False,
+                 theme=None, group_gap=0.35, per_source=False,
                  min_tick_points=20, waveform=False):
     """Draw the mapping plots of several sonifications side by side.
 
@@ -1506,7 +1527,7 @@ def animate_columns(columns, duration, write_audio, fname=None, fps=30,
     for :meth:`strauss.sonification.Sonification.animate_mapping`,
     with `kwargs` passed to :func:`plot_columns`.
     """
-    theme = kwargs.get('theme', 'dark')
+    theme = kwargs.get('theme')
     specs = {}
     for n, soni in columns.items():
         spec = mapping_spec(soni, kwargs.get('per_source', False), theme)

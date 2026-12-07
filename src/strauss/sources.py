@@ -432,6 +432,10 @@ class Source:
         # how many input events each source stands for, where merged
         self.merged = None
 
+        # how many carrier sounds are played for each input source, e.g.
+        # voices of a chord - copies of the same data, one per note
+        self.voices = 1
+
         # units to report spatial angles in, degrees unless asked otherwise
         self.table_angle_unit = None
 
