@@ -448,6 +448,16 @@ def _secondary_axis(soni, ax, key, which, functions, data, min_pixels,
             secondary.remove()
             return None
         centres = (np.arange(nints) + 0.5) / nints
+        if which == 'y' and soni.score.pitch_binning == 'adaptive':
+            # the outermost bins run to the panel's edges, so their
+            # notes are named midway along what shows of them
+            edges = _pitch_edges(soni, functions)
+            lims = ax.get_ylim()
+            for end, inner, outer in ((0, edges[1], edges[0]),
+                                      (-1, edges[-2], edges[-1])):
+                # the panel's edge on the side the bin runs to
+                edge = (min if outer < inner else max)(lims)
+                centres[end] = forward(0.5*(inner + edge))
         names = dict(zip(np.round(centres, 6), [str(n) for n in chords[0]]))
         # where the notes crowd the axis it can do without some names,
         # keeping those a line of text apart
@@ -515,30 +525,51 @@ def _reads_log(forward, data, samples=200):
     return log > linear
 
 
-def _pitch_limits(soni, functions, pad=0.25):
-    """The input range worth showing for a pitch mapping.
+def _pitch_edges(soni, functions):
+    """The input values bounding each note's pitch bin.
 
-    A pitch chooses among the notes of the chord, so input values
-    far beyond those choosing the highest and lowest notes - the
-    outliers of adaptively binned data, say - say nothing more
-    about what sounds.
+    For `'adaptive'` binning a source's note follows its rank, so
+    the outermost bins reach the lowest- and highest-ranked values,
+    the top of the chord being one rank beyond any source.
 
     Args:
       functions (:obj:`tuple`): forward and inverse functions between
         the input and the fraction of the chord it selects
-      pad (:obj:`float`): fraction of the range between the lowest
-        and highest notes to show beyond them
+
+    Returns:
+      edges (:obj:`ndarray`): the bin edges, lowest note first
+    """
+    nints = len(soni.score.note_sequence[0])
+    fracs = np.arange(nints + 1) / nints
+    if soni.score.pitch_binning == 'adaptive':
+        n = sum(np.size(v) for v in soni.sources.mapped_samples['pitch'])
+        fracs = np.clip(fracs, 0, (n - 1)/n)
+    return np.asarray(functions[1](fracs), dtype=float)
+
+
+def _pitch_limits(soni, functions, pad=0.05):
+    """The input range worth showing for a pitch mapping.
+
+    This encloses the pitch bins. Under `'adaptive'` binning the
+    outermost bins run out to the most extreme values, however far,
+    so each is shown no wider than the median bin. Values beyond the
+    limits are drawn clipped to the panel's edges.
+
+    Args:
+      functions (:obj:`tuple`): forward and inverse functions between
+        the input and the fraction of the chord it selects
+      pad (:obj:`float`): fraction of the range to show beyond the
+        bins, so values on their edges are drawn whole
 
     Returns:
       limits (:obj:`tuple`): input values to limit the axis to
     """
-    nints = len(soni.score.note_sequence[0])
-    centres = np.array([0.5, nints - 0.5]) / nints
-    lo, hi = functions[1](centres)
+    edges = np.sort(_pitch_edges(soni, functions))
+    lo, hi = edges[0], edges[-1]
+    if soni.score.pitch_binning == 'adaptive':
+        typical = np.median(np.diff(edges))
+        lo, hi = max(lo, edges[1] - typical), min(hi, edges[-2] + typical)
     margin = pad*(hi - lo)
-    if lo > hi:
-        lo, hi = hi, lo
-        margin = -margin
     return lo - margin, hi + margin
 
 
