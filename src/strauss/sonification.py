@@ -1105,7 +1105,7 @@ class Sonification:
 
     def animate_mapping(self, fname=None, fps=30, dpi=100, highlight=0.5,
                         preview_fps=15, max_panels=6, ffmpeg_output=False,
-                        waveform=True, **kwargs):
+                        waveform=True, audio_codec='aac', **kwargs):
         """Animate the mapping plot along with the sonification.
 
         See :func:`strauss.plotting.animate_mapping`, which draws it.
@@ -1125,9 +1125,8 @@ class Sonification:
         Args:
           fname (`optional`, :obj:`str`): the video file to write, e.g.
             `'mapping.mp4'`. Otherwise, the animation is returned and
-            displayed if we are in a notebook environment. A `.webm`
-            file is written with VP9 and Opus, for players without
-            patented H.264 and AAC.
+            displayed if we are in a notebook environment. The video is
+            encoded as H.264, with the audio as `audio_codec`
           fps (`optional`, :obj:`float`): frames per second of the video
           dpi (`optional`, :obj:`float`): dots per inch the frames are
             drawn at, setting the video's size from the figure
@@ -1144,6 +1143,9 @@ class Sonification:
           waveform (`optional`, :obj:`bool`): add a bare panel below
             showing the waveform of the audio playing over each frame,
             the channels summed and scaled to peak at the panel's edges
+          audio_codec (`optional`, :obj:`str`): the video's audio codec,
+            `'aac'` (the default, most widely supported) or `'mp3'`,
+            for players without AAC, such as VS Code's notebooks
           **kwargs: passed on to :meth:`plot_mapping`
 
         Returns:
@@ -1152,7 +1154,7 @@ class Sonification:
         """
         return plotting.animate_mapping(self, fname, fps, dpi, highlight,
                                         preview_fps, max_panels, ffmpeg_output,
-                                        waveform, **kwargs)
+                                        waveform, audio_codec, **kwargs)
 
     def add_ticks(self, increment=None, duration=0.04, level=0.25, tick_vol=None):
         """ Add ticks marking prescribed steps along the time axis

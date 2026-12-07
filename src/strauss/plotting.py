@@ -32,27 +32,31 @@ def preview_animation(fig, draw, duration, preview_fps):
     return anim
 
 
-def _video_codecs(fname):
-    """The ffmpeg codec arguments for output video's chosen extension.
+# ffmpeg audio encoders for a video's audio codec
+AUDIO_ENCODERS = {'aac': ['-c:a', 'aac', '-b:a', '320k'],
+                  'mp3': ['-c:a', 'libmp3lame', '-b:a', '320k']}
+
+
+def _video_codecs(audio_codec='aac'):
+    """The ffmpeg codec arguments for a video.
 
     H.264 video with AAC audio is most widely supported, so is default.
-    If requesting `.webm`, use the open VP9 and Opus encoders, for
-    compatibility with e.g. VS Code's notebook hosting.
+    MP3 audio for use where AAC doesn't work, such as VS Code notebooks.
 
     Args:
-      fname (:obj:`str`): the video file to write
+      audio_codec (:obj:`str`): `'aac'` or `'mp3'`
 
     Returns:
       arguments (:obj:`list`): the ffmpeg codec arguments
     """
-    if Path(fname).suffix.lower() == '.webm':
-        return ['-c:v', 'libvpx-vp9', '-crf', '30', '-b:v', '0',
-                '-row-mt', '1', '-c:a', 'libopus', '-b:a', '256k']
-    return ['-c:v', 'libx264', '-crf', '18', '-c:a', 'aac', '-b:a', '320k']
+    if audio_codec not in AUDIO_ENCODERS:
+        raise ValueError(f"audio_codec '{audio_codec}' not recognised, "
+                         f"choose from {list(AUDIO_ENCODERS)}")
+    return ['-c:v', 'libx264', '-crf', '18', *AUDIO_ENCODERS[audio_codec]]
 
 
 def stream_video(fig, draw, duration, fps, dpi, write_audio, fname,
-                  ffmpeg_output=False):
+                  ffmpeg_output=False, audio_codec='aac'):
     """Write a video of `draw(t)` over `duration` seconds, with the audio
     `write_audio(path)` saves.
 
@@ -78,7 +82,7 @@ def stream_video(fig, draw, duration, fps, dpi, write_audio, fname,
                    '-i', 'pipe:0', '-i', str(audio),
                    # the encoder needs even dimensions
                    '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2',
-                   '-pix_fmt', 'yuv420p', *_video_codecs(fname),
+                   '-pix_fmt', 'yuv420p', *_video_codecs(audio_codec),
                    '-shortest', str(fname)]
         proc = sp.Popen(command, stdin=sp.PIPE)
         try:
@@ -971,7 +975,7 @@ def fit_panels(spec, max_panels, plot, name=None):
 
 def animate_mapping(soni, fname=None, fps=30, dpi=100, highlight=0.5,
                     preview_fps=10, max_panels=6, ffmpeg_output=False,
-                    waveform=True, **kwargs):
+                    waveform=True, audio_codec='aac', **kwargs):
     """Draw :meth:`strauss.sonification.Sonification.animate_mapping`
     for the sonification `soni`, which documents the arguments."""
     if fname is not None and not soni.is_rendered:
@@ -995,7 +999,7 @@ def animate_mapping(soni, fname=None, fps=30, dpi=100, highlight=0.5,
     if fname is None:
         return preview_animation(fig, draw, duration, preview_fps)
     stream_video(fig, draw, duration, fps, dpi, soni.save_stereo,
-                  fname, ffmpeg_output)
+                  fname, ffmpeg_output, audio_codec)
 
 
 def mapping_animation(info, highlight, window=1./30):
@@ -1491,7 +1495,8 @@ def _draw_columns(columns, specs, panel_size, title, group_gap,
 
 def animate_columns(columns, duration, write_audio, fname=None, fps=30,
                     dpi=100, highlight=0.5, preview_fps=10, max_panels=6,
-                    ffmpeg_output=False, waveform=True, **kwargs):
+                    ffmpeg_output=False, waveform=True, audio_codec='aac',
+                    **kwargs):
     """Animate the mapping plots of several sonifications side by side.
 
     The figure of :func:`plot_columns`, with a playhead run across
@@ -1519,4 +1524,5 @@ def animate_columns(columns, duration, write_audio, fname=None, fps=30,
 
     if fname is None:
         return preview_animation(fig, draw, duration, preview_fps)
-    stream_video(fig, draw, duration, fps, dpi, write_audio, fname, ffmpeg_output)
+    stream_video(fig, draw, duration, fps, dpi, write_audio, fname,
+                 ffmpeg_output, audio_codec)

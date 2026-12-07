@@ -167,6 +167,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   range), where they gave it as input. This also fixes a time function being applied twice
   in plots, which lost the seconds axis. This function mapping should probably be
   deprecated (just pre-process your data).
+- `AudioFigure.sonify()` without `duration` will use the existing figure's duration, set by the first sonification (where it defaults to 10 s). before just always assumed the default, so would need to enter exact duration each time. Only a `duration` given explicitly that differs from the figure's raises an error.
 - `AudioFigure.render()` only renders sonifications that are new or re-run since (e.g. for
   a new play range), reusing the rest, so changing levels or ticks just changes the mix.
 - `Sonification.add_ticks` matches `AudioFigure.add_ticks`: `increment` is optional, ticks
@@ -184,10 +185,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `animate_mapping` and waveform panels render the sonification first if needed, so a video
   can be written, or a waveform drawn, straight after `sonify`. `Sonification.is_rendered`
   says whether it has been.
-- `animate_mapping` can also make a `.webm` file with VP9 and Opus, for players without
-  H.264 and AAC support (e.g. VS Code's notebooks). Other file extensions use H.264 and
-  AAC as before, being the most widely playable formats. Video formatting options could
-  expand later.
+- `animate_mapping` takes `audio_codec='mp3'` to encode the video's audio as MP3, for
+  players without AAC support (e.g. VS Code's notebooks). The default `'aac'` is the
+  most widely playable, so is used as before. Video formatting options could expand
+  later.
 
 - The text-to-speech extra is now `pip install strauss[speech]`, with `[TTS]` and
   `[AI-TTS]` kept as aliases installing exactly the same engines. On Python 3.13 they

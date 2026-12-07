@@ -315,6 +315,9 @@ class AudioFigure:
             notes (list or str, optional): the notes to play in place of the
                                     style's own, as a list such as ['C3'] or
                                     ['C3', 'G3'], or a chord name such as 'Cmaj7'.
+            duration (float, optional): the length in seconds. Defaults to the
+                                    figure's duration, set by the first
+                                    sonification (where it defaults to 10s).
             **kwargs: Additional parameters to override or supplement the style.
                                     Keywords not recognised raise a warning.
 
@@ -429,6 +432,9 @@ class AudioFigure:
           args (:obj:`tuple`): the data arrays, one per data mapping
         """
         sonpars, is_default = fill_from_kwargs(kwargs)
+        # sonifications share the figure's duration, unless given another
+        if is_default['duration'] and self.length is not None:
+            sonpars['duration'] = self.length
 
         # Load style
         if not sonpars['style']:
@@ -1020,7 +1026,8 @@ class AudioFigure:
 
     def animate_mapping(self, name=None, fname=None, fps=30, dpi=100,
                         highlight=0.5, preview_fps=10, max_panels=6,
-                        ffmpeg_output=False, waveform=True, **kwargs):
+                        ffmpeg_output=False, waveform=True, audio_codec='aac',
+                        **kwargs):
         """Animate the figure's mapping plot along with its mixed audio.
 
         Draws the figure of :meth:`plot_mapping`, and runs a playhead
@@ -1036,10 +1043,10 @@ class AudioFigure:
             as for :meth:`Sonification.animate_mapping`. Otherwise the
             animation data is returned.
           fps, dpi, highlight, preview_fps, max_panels, ffmpeg_output,
-            waveform: as for
+            waveform, audio_codec: as for
             :meth:`strauss.sonification.Sonification.animate_mapping`.
-            `max_panels` applies to each column, and each column gets
-            its own sonification's waveform
+            `max_panels` applies to each column, where each column gets
+            its own sonification waveform
           **kwargs: passed on to :meth:`plot_mapping`
 
         Returns:
@@ -1052,7 +1059,7 @@ class AudioFigure:
             kwargs.setdefault('title', name)
             return soni.animate_mapping(fname, fps, dpi, highlight, preview_fps,
                                         max_panels, ffmpeg_output, waveform,
-                                        **kwargs)
+                                        audio_codec, **kwargs)
         if (fname is not None or waveform) and not self.is_rendered:
             # the video and waveform need rendering!
             self.render()
@@ -1062,7 +1069,7 @@ class AudioFigure:
         return plotting.animate_columns(columns, duration, self.save, fname,
                                         fps, dpi, highlight, preview_fps,
                                         max_panels, ffmpeg_output, waveform,
-                                        **kwargs)
+                                        audio_codec, **kwargs)
 
     def list_tables(self):
         """Print the tables available from this figure.
