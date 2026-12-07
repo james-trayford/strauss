@@ -1120,8 +1120,8 @@ class AudioFigure:
           fname (`optional`, :obj:`str`): the video filename to write,
             as for :meth:`Sonification.animate_mapping`. Otherwise the
             animation data is returned.
-          fps, dpi, highlight, preview_fps, max_panels, ffmpeg_output,
-            waveform, audio_codec: as for
+          fps, dpi, highlight, preview_fps, max_panels, ffmpeg_output, waveform, audio_codec:
+            as for
             :meth:`strauss.sonification.Sonification.animate_mapping`.
             `max_panels` applies to each column, where each column gets
             its own sonification waveform
@@ -1306,9 +1306,9 @@ class AudioFigure:
         """ Get where the figure's ticks fall
 
         Returns:
-          values (:obj:`ndarray`): each tick, in the input time units
-            of the play range
-          times (:obj:`ndarray`): each tick, in seconds of the audio
+          :obj:`tuple`: `(values, times)`, the :obj:`ndarray` of each
+          tick in the input time units of the play range, and in
+          seconds of the audio
 
         Raises:
           ValueError: if the figure has no ticks, or no play range to

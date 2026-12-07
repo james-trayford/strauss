@@ -149,7 +149,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Figure mapping plots share an x axis spanning all sonifications, with the play range
   highlighted (what is outside it is faded). Animations run on through the ring-out, the
   playhead stopping at the end of the play range.
-- `AudioFigure.print_timeline(width=60)` (and top-level `strauss.print_timeline`) prints
+- `AudioFigure.print_timeline(width=80)` (and top-level `strauss.print_timeline`) prints
   a text block diagram of the timeline: a row per sonification, filled from its first time
   to its last, `█` inside the play range and `░` outside it, with the play range
   bracketed above and below. Sonifications fitted to the play range are marked `(fit)`.
@@ -197,7 +197,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An object with no pitch mapping, played as a chord by a copy per note (e.g. the
   `flute_section` style), is now treated as one source with several `voices`
   (`Source.voices`): plotted and animated as one line, and just listed once by `list_tables`,
-  where table `attrs` list the chord's notes.
+  where table `attrs` list the chord's notes, as does `get_fixed_table`'s `Note`.
 
 - The text-to-speech extra is now `pip install strauss[speech]`, with `[TTS]` and
   `[AI-TTS]` kept as aliases installing exactly the same engines. On Python 3.13 they

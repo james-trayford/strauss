@@ -995,7 +995,9 @@ class Sonification:
           to source (e.g. the `pitch` assigned to each Object of a
           chord) have no one value to report, and are left out. Given a
           `source`, they take their value for that source, so are
-          listed. Spatial angles are given in degrees, or in the
+          listed. A source voicing a chord (see :attr:`Source.voices`)
+          reports its `note` as the chord's notes, and needs no `source`
+          where it is the only one. Spatial angles are given in degrees, or in the
           sonification's `angle_unit` where one was asked for. A `pitch`
           is reported as the `note` it resolves to, being what is
           ultimately heard.
@@ -1012,6 +1014,13 @@ class Sonification:
         self._check_can_tabulate()
 
         index = None if source is None else self._resolve_source(source)
+        voices = self.sources.voices
+        if (index is None) and (self.sources.n_sources == voices):
+            # a lone source, though perhaps voiced as a chord
+            index = 0
+        # the sources sounding the given one: its voices, if a chord
+        group = (None if index is None else
+                 slice(index - index % voices, index - index % voices + voices))
 
         rows = []
         for key in self.sources.mapped_quantities:
@@ -1025,13 +1034,17 @@ class Sonification:
                     continue
                 # pitch as mapped is meaningless to the user - report note
                 notes, _ = self._assign_notes()
-                values = np.unique(notes if index is None else [notes[index]])
-                values = values.astype(str).tolist()
+                if group is None:
+                    values = np.unique(notes).astype(str).tolist()
+                else:
+                    # a chord's notes are one value, as played together
+                    values = [' '.join(np.asarray(notes[group]).astype(str))]
                 name = 'note'
             else:
                 values = self.sources.mapped_samples[key]
-                values = np.unique(np.asarray(values if index is None
-                                              else values[index]))
+                if group is not None:
+                    values = values[group]
+                values = np.unique(np.concatenate([np.ravel(v) for v in values]))
                 name = key
 
             if len(values) != 1:
@@ -1223,9 +1236,9 @@ class Sonification:
         """ Get where the ticks fall
 
         Returns:
-          values (:obj:`ndarray`): each tick, in the input time units
-          times (:obj:`ndarray`): each tick, in seconds of the audio
-            (after any caption)
+          :obj:`tuple`: `(values, times)`, the :obj:`ndarray` of each
+          tick in the input time units, and in seconds of the audio
+          (after any caption)
 
         Raises:
           ValueError: if there are no ticks, no time mapping to place

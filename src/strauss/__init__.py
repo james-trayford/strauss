@@ -66,7 +66,7 @@ def get_play_range():
     fig = _get_current_figure()
     return fig.get_play_range()
 
-def print_timeline(width=60):
+def print_timeline(width=80):
     """Print the current figure's timeline, see :meth:`AudioFigure.print_timeline`."""
     _get_current_figure().print_timeline(width)
 
