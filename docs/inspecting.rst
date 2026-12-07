@@ -59,31 +59,34 @@ Data outside the play range (see *Shared time axis* in :doc:`audio_figure`) is o
 The table format depends on the treatment of sources by the given style. There are two main types:
 
 * **Events**: Where each data point is treated as a discrete, transient event in time. One table is made per sonification, with a row for each event giving its source, time, note, given name, and mapped values. When ``max_notes_per_sec`` merges events together, the ``merged`` column gives the number of input events combined into a sonified event, where values are aggregated beteen them (see ``merge_mode``). When ``handle_nans`` is used to impute missing values, a ``missing`` column flags the events that use them. Each of these columns only appears when some event needs it.
-* **Objects**: One table for each source (such that a sonification can have multiple tables), referenced per ``source`` using its name or index, with a row corresponding to each data point along its evolution. The ``source`` variable can be left out for single-source sonifications.
+* **Objects**: One table for each source (such that a sonification can have multiple tables), referenced per ``source`` using its name or index, with a row corresponding to each data point along its evolution. The ``source`` variable can be left out for single-source sonifications. An object without a pitch mapping, played as a chord using a copy per note (e.g. the ``flute_section`` style), is a special case, counted as a single source, with each note as one of its *voices*. Its table's ``attrs`` list the chord's notes:
 
 .. code-block:: python
 
    strauss.close()
    strauss.sonify(x, y, style='flute_section')
-   table = strauss.get_table(source=0)
+   table = strauss.get_table()
    table.attrs
 
 .. code-block:: text
 
-   {'source': 'source_0', 'note': 'G2', 'note_frequency': 97.99885899543733, 'sample': 'G2'}
+   {'source': 'source_0', 'note': ['G2', 'D3', 'A3', 'E4', 'B4'],
+    'note_frequency': [97.99885899543733, 146.83238395870376, 219.99999999999997,
+                       329.62755691286986, 493.8833012561242],
+    'sample': ['G2', 'D3', 'A3', 'E4', 'B4']}
 
 Sources are named ``source_0``, ``source_1``, ... unless provided with custom ``source_names`` when sonifying.
 
-Parameters that are explicitly held fixed per sonification or source (i.e. aren't mapped by the data) are listed using ``get_fixed_table`` instead, showing the fixed value used for each, and whether it was ``fixed`` by the style, a keyword, or set automatically (``auto``). Without a ``source`` specified, parameters that differ between sources, like each flute's note, are left out:
+Parameters that are explicitly held fixed per sonification or source (i.e. aren't mapped by the data) are listed using ``get_fixed_table`` instead, showing the fixed value used for each, and whether it was ``fixed`` by the style, a keyword, or set automatically (``auto``). Without a ``source`` specified, parameters that differ between sources (e.g. the note of each of several objects) are left out. A chord voiced by one source lists its notes together:
 
 .. code-block:: python
 
-   strauss.get_fixed_table(source=0)
+   strauss.get_fixed_table()
 
 .. code-block:: text
 
-     parameter value unit origin
-   0      Note    G2        auto
+     parameter           value unit origin
+   0      Note  G2 D3 A3 E4 B4        auto
 
 Visualising sonifications
 *************************
@@ -106,7 +109,8 @@ Events are drawn as points (to represent their discrete nature) and objects as l
 
 * ``name``: passing a sonification's name, or a list of them, plots only those.
 * ``per_source``: boolean flag, whether to give each object source its own panel.
-* ``theme``: ``'dark'`` (the default) or ``'light'``.
+* ``theme``: ``'dark'`` (the default) or ``'light'``. ``strauss.set_plot_theme('light')`` can be set to change the default for all following
+  plots and animations, e.g. once at the top of a script or notebook.
 * ``waveform``: show the rendered sonification's waveforms below each column.
 * ``panel_size``: the specific width and height of each panel in inches, e.g. ``(6, 4)``
 * ``title``: a title to give the plotted figure.
@@ -122,5 +126,7 @@ Animation (provisional)
    strauss.animate_mapping(fname='mix.mp4')
 
 The animation runs on through any ring-out after the figure's duration, with the playhead stopping at the end of the play range.
+
+The video's audio is AAC by default, the most widely playable. Some players lack AAC support, including VS Code's notebooks, so ``audio_codec='mp3'`` gives it in MP3 instead.
 
 Without a file name, this returns a ``matplotlib`` animation to preview the result cheaply. This gets shown in a notebook environment, but will be silent.

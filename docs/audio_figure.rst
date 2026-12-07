@@ -44,7 +44,7 @@ Channels and duration
 
 A figure's audio system, e.g. ``'mono'``, ``'stereo'`` or ``'5.1'``, is set on creation, as ``AudioFigure(system=...)``, or with ``channels=`` when calling the ``strauss.sonify`` function that creates a new figure implicitly. For surround systems, ``surround_mixing=`` can be given in the same way (see :doc:`output`).
 
-All sonifications in a figure will use the same audio system and ``duration``. Adding a sonification asking for a different duration raises an error.
+All sonifications in a figure use the same audio system and ``duration``, set by the initial sonification. Later sonifications take the figure's duration unless given a differentone explicitly, which raises an error.
 The ``AudioFigure`` defaults to allowing any note or transient triggered towards the end of the sonification to *ring-out* beyond the duration of the combined figure.  Sounds still playing when the figure's duration ends (e.g. the release of the final notes) can *ring out* past it. ``AudioFigure(ring_out=10)`` (the default) lets the mix run for up to 10 seconds beyond the figures, requested duration, ending once it has fallen below -60 dB of the peak. You can use ``ring_out=0`` to stop the audio at exactly the duration, replicating original STRAUSS behaviour.
 
 Shared time axis
@@ -71,6 +71,23 @@ Here, ``'wind'`` is heard over the second half of the audio only. The play range
    fig.set_play_range(30, 60)          # zoom in on part of the data
    fig.set_play_range(0, '120%')       # add a 20% silent buffer at the end
    fig.set_play_range(auto=True)       # back to covering all windows
+
+``print_timeline`` sketches the timeline as text, with a row per sonification filled from first time to last: ``█`` where it falls inside the play range (bracketed above and below) and ``░`` outside it. Zoomed in on the middle third:
+
+.. code-block:: python
+
+   fig.set_play_range(30, 60)
+   fig.print_timeline(width=50)
+
+.. code-block:: text
+
+   play range 30 - 60 over 10 s, of 0 - 90 shown
+                         ┌────────────────┐
+   tone  ░░░░░░░░░░░░░░░░██████████████████░░░░░░░░░░░░░░░░
+   wind                           █████████░░░░░░░░░░░░░░░░
+                         └────────────────┘
+
+Sonifications stretched over the play range (see ``time_scaling`` below) are indicated with ``(fit)``.
 
 Data outside a sonification's window or the play range goes unheard: events are dropped and objects are clipped (with very transient de-clicking fades) at the edges. Dropped data doesn't contribute merged events when ``max_notes_per_sec`` is used, but can still optionally be listed in tables (see :doc:`inspecting`). Sonifications are regenerated for a new play range when needed, when the figure is next rendered, saved, played, tabulated or plotted.
 
@@ -103,8 +120,8 @@ Along with the data, ``sonify`` takes these optional keywords:
      - ``1``
      - Relative volume level, either as a linear amplitude (e.g. ``0.5``) or a string in decibels (e.g. ``'-6 dB'``).
    * - ``duration``
-     - ``10``
-     - Length of any sonifications in seconds.
+     - a figure's (``10`` for the first)
+     - Length of the sonification in seconds, shared by the whole figure.
    * - ``time_scaling``
      - ``'shared'``
      - ``'shared'`` places the sonification on the figure's shared time axis, ``'fit'`` stretches it over the whole duration (see `Shared time axis`_).
