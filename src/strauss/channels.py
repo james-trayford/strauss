@@ -147,7 +147,7 @@ class mic:
         # iem/projects/2011/ambisonics11_nachbar_zotter_sontacchi_deleflie.pdf,
         # equation 3)
         fctrl = factorial
-        normSN3D = np.sqrt((2-(0**mabs)/4*np.pi) * fctrl(l-mabs)/fctrl(l+mabs))
+        normSN3D = np.sqrt((2 - 0**mabs) * fctrl(l-mabs)/fctrl(l+mabs))
 
         # trig function to use, dependent on sense of m (see ref eq 2)
         if m < 0:
@@ -170,10 +170,12 @@ class audio_channels:
     of :obj:`mic` objects for each output channel.
     
     Args:
-      setup (:obj:`str`): Type of audio setup. Supported options are
-        :obj:`"mono"`, :obj:`"stereo"`, :obj:`"5.1"` and
-        :obj:`"7.1"`, or :obj:`"custom"`. 
-      custom_setup (:obj:`dict`): Dictionary defining a customised
+      setup (:obj:`str` or :obj:`dict`): Type of audio setup. Supported
+        options are :obj:`"mono"`, :obj:`"stereo"`, :obj:`"5.1"`,
+        :obj:`"7.1"` and :obj:`"ambiX<N>"`, or :obj:`"custom"`. A dict
+        is taken as a custom setup, as described for `custom_setup`.
+      custom_setup (:obj:`dict`): With :obj:`setup="custom"`, as an
+        alternative to passing the dict as `setup`. Dictionary defining a customised
     	audio setup, containing keys for :obj:`"azimuths"`, :obj:`"types"`
     	and :obj:`"labels"`, containing lists parameterising the first
     	three arguments of the :class:`mic` object, respectively
@@ -182,21 +184,24 @@ class audio_channels:
     	processing in the sonification sae routines (this may need to
     	be found empirically, awaiting better multichannel save
     	routine).
-      panning (:obj:`str`): Optionally override the panning law used by
-    	the directional channels of the setup, choosing from
-    	:obj:`"vbap"` (pairwise panning, the default for :obj:`"5.1"` and
-    	:obj:`"7.1"`) or :obj:`"cardioid"` (the broad antenna pattern
-    	that is the default for :obj:`"stereo"`, and reproduces the
-    	surround spatialisation of STRAUSS versions before 1.5).
+      surround_mixing (:obj:`str`): How sources are mixed between the
+    	directional channels of a surround (:obj:`"5.1"`, :obj:`"7.1"`)
+    	or custom setup: :obj:`"vbap"` (pairwise panning, the default) or
+    	:obj:`"cardioid"` (the broad antenna pattern of STRAUSS versions
+    	pre 1.5). Ignored for other setups.
 
     Raises:
 	Exception: If custom requested but no parameters provided, or
     	  custom parameters provided without requesting a custom setup,
-    	  or panning not in allowed options.
+    	  or surround_mixing not in allowed options.
 
     """
 
-    def __init__(self, setup="stereo", custom_setup={}, panning=None):
+    def __init__(self, setup="stereo", custom_setup={}, surround_mixing=None):
+
+        # a dict describes the channels of a custom setup itself
+        if isinstance(setup, dict):
+            custom_setup, setup = setup, "custom"
 
         ##############################################
         # Channel properties for preset audio setups
@@ -245,7 +250,7 @@ class audio_channels:
         sevenpoint_forder = [1,2,0,3,4,5,6,7]
         
         self.setup = setup
-        self.panning = panning
+        self.surround_mixing = surround_mixing
 
         if custom_setup and (setup != "custom"):
             warnings.warn("custom_setup variable non-empty, but not using custom setup. " \
@@ -254,17 +259,21 @@ class audio_channels:
             raise Exception("Custom setup requested but custom_setup parameters empty. " \
                             "Please provide setup dictionary to custom_setup")
 
-        # swap in the requested panning law for the directional channels
-        # of the setup, leaving muted and omni channels as they are
-        if panning is None:
+        # swap in the requested mixing for the directional channels of a
+        # surround or custom setup, leaving muted and omni channels as they are
+        if surround_mixing is None:
             ptypes = lambda types: types
-        elif panning in ("vbap", "cardioid"):
-            newtype = "vbap" if panning == "vbap" else "directional"
+        elif surround_mixing not in ("vbap", "cardioid"):
+            raise Exception(f"surround_mixing \"{surround_mixing}\" not understood, " \
+                            "choose from \"vbap\" or \"cardioid\"")
+        elif setup not in ("5.1", "7.1", "custom"):
+            warnings.warn(f"surround_mixing only applies to \"5.1\", \"7.1\" and " \
+                          f"custom setups, ignoring it for \"{setup}\"")
+            ptypes = lambda types: types
+        else:
+            newtype = "vbap" if surround_mixing == "vbap" else "directional"
             ptypes = lambda types: [newtype if t in ("vbap", "directional") else t
                                     for t in types]
-        else:
-            raise Exception(f"panning \"{panning}\" not understood, choose from " \
-                            "\"vbap\" or \"cardioid\"")
 
         if setup == "mono":
             self.setup_channels(mono_azimuths, ptypes(mono_types), mono_labels)
