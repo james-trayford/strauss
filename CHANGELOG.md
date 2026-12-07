@@ -184,6 +184,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `animate_mapping` and waveform panels render the sonification first if needed, so a video
   can be written, or a waveform drawn, straight after `sonify`. `Sonification.is_rendered`
   says whether it has been.
+- `animate_mapping` can also make a `.webm` file with VP9 and Opus, for players without
+  H.264 and AAC support (e.g. VS Code's notebooks). Other file extensions use H.264 and
+  AAC as before, being the most widely playable formats. Video formatting options could
+  expand later.
 
 - The text-to-speech extra is now `pip install strauss[speech]`, with `[TTS]` and
   `[AI-TTS]` kept as aliases installing exactly the same engines. On Python 3.13 they

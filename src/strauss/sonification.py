@@ -1125,7 +1125,9 @@ class Sonification:
         Args:
           fname (`optional`, :obj:`str`): the video file to write, e.g.
             `'mapping.mp4'`. Otherwise, the animation is returned and
-            displayed if we are in a notebook environment.
+            displayed if we are in a notebook environment. A `.webm`
+            file is written with VP9 and Opus, for players without
+            patented H.264 and AAC.
           fps (`optional`, :obj:`float`): frames per second of the video
           dpi (`optional`, :obj:`float`): dots per inch the frames are
             drawn at, setting the video's size from the figure

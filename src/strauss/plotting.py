@@ -32,6 +32,25 @@ def preview_animation(fig, draw, duration, preview_fps):
     return anim
 
 
+def _video_codecs(fname):
+    """The ffmpeg codec arguments for output video's chosen extension.
+
+    H.264 video with AAC audio is most widely supported, so is default.
+    If requesting `.webm`, use the open VP9 and Opus encoders, for
+    compatibility with e.g. VS Code's notebook hosting.
+
+    Args:
+      fname (:obj:`str`): the video file to write
+
+    Returns:
+      arguments (:obj:`list`): the ffmpeg codec arguments
+    """
+    if Path(fname).suffix.lower() == '.webm':
+        return ['-c:v', 'libvpx-vp9', '-crf', '30', '-b:v', '0',
+                '-row-mt', '1', '-c:a', 'libopus', '-b:a', '256k']
+    return ['-c:v', 'libx264', '-crf', '18', '-c:a', 'aac', '-b:a', '320k']
+
+
 def stream_video(fig, draw, duration, fps, dpi, write_audio, fname,
                   ffmpeg_output=False):
     """Write a video of `draw(t)` over `duration` seconds, with the audio
@@ -59,8 +78,8 @@ def stream_video(fig, draw, duration, fps, dpi, write_audio, fname,
                    '-i', 'pipe:0', '-i', str(audio),
                    # the encoder needs even dimensions
                    '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2',
-                   '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '18',
-                   '-c:a', 'aac', '-b:a', '320k', '-shortest', str(fname)]
+                   '-pix_fmt', 'yuv420p', *_video_codecs(fname),
+                   '-shortest', str(fname)]
         proc = sp.Popen(command, stdin=sp.PIPE)
         try:
             for i in range(n_frames):
@@ -526,10 +545,10 @@ def _reads_log(forward, data, samples=200):
 
 
 def _pitch_edges(soni, functions):
-    """The input values bounding each note's pitch bin.
+    """The input values that define each note's pitch bin.
 
-    For `'adaptive'` binning a source's note follows its rank, so
-    the outermost bins reach the lowest- and highest-ranked values,
+    For `'adaptive'` binning a source's note follows its rank value,
+    with outermost bins the lowest- and highest-ranks respectively,
     the top of the chord being one rank beyond any source.
 
     Args:
@@ -550,7 +569,7 @@ def _pitch_edges(soni, functions):
 def _pitch_limits(soni, functions, pad=0.05):
     """The input range worth showing for a pitch mapping.
 
-    This encloses the pitch bins. Under `'adaptive'` binning the
+    This encloses pitch bins. Under `'adaptive'` binning the
     outermost bins run out to the most extreme values, however far,
     so each is shown no wider than the median bin. Values beyond the
     limits are drawn clipped to the panel's edges.

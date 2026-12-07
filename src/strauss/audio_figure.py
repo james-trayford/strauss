@@ -1032,8 +1032,9 @@ class AudioFigure:
         Args:
           name (`optional`, :obj:`str` or :obj:`list`): name(s) of the
             sonification(s). Otherwise, animate all.
-          fname (`optional`, :obj:`str`): the video filename to write. 
-            Else the animation data is returned.
+          fname (`optional`, :obj:`str`): the video filename to write,
+            as for :meth:`Sonification.animate_mapping`. Otherwise the
+            animation data is returned.
           fps, dpi, highlight, preview_fps, max_panels, ffmpeg_output,
             waveform: as for
             :meth:`strauss.sonification.Sonification.animate_mapping`.
