@@ -52,7 +52,9 @@ Tables
    2      0.05       14.32
    ...
 
-With ``include_input=True``, each parameter also gets a column of the input data it was mapped from.
+With ``include_input=True``, each parameter also gets a column of the input data it was mapped from. Where a mapping function is applied (e.g. ``log10``),  columns give the output of these columns, i.e. the values actually used for mapping, noted in a third header row (e.g. ``as -log10(x)`` for ``['log10', 'invert']``). 
+
+Data outside the play range (see *Shared time axis* in :doc:`audio_figure`) is omitted from the tables by default. However, setting ``include_unheard=True`` adds these omitted data points as rows with no time or mapped values, and flagged via an ``Unheard`` column.
 
 The table format depends on the treatment of sources by the given style. There are two main types:
 
@@ -98,6 +100,8 @@ The ``plot_mapping`` function shows how each sonification maps input (source) da
 .. image:: figures/plot_mapping.png
    :alt: Mapping plots of the example's "tone" and "wind" sonifications, showing pitch shift and cutoff frequency against the input data and time.
 
+Where a figure has several sonifications, their plots share an *x*-axis spanning all of them, with the play range marked and anything outside it faded. Input axes for parameters with a mapping function are labelled to match, e.g. ``-log10(Pitch input)``.
+
 Events are drawn as points (to represent their discrete nature) and objects as lines (as these are continuous), named in a legend where there are several sources. Fixed parameters are left out. Options passable to the ``plot_mapping`` function include:
 
 * ``name``: passing a sonification's name, or a list of them, plots only those.
@@ -116,5 +120,7 @@ Animation (provisional)
 .. code-block:: python
 
    strauss.animate_mapping(fname='mix.mp4')
+
+The animation runs on through any ring-out after the figure's duration, with the playhead stopping at the end of the play range.
 
 Without a file name, this returns a ``matplotlib`` animation to preview the result cheaply. This gets shown in a notebook environment, but will be silent.

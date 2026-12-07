@@ -45,6 +45,41 @@ Channels and duration
 A figure's audio system, e.g. ``'mono'``, ``'stereo'`` or ``'5.1'``, is set on creation, as ``AudioFigure(system=...)``, or with ``channels=`` when calling the ``strauss.sonify`` function that creates a new figure implicitly. For surround systems, ``surround_mixing=`` can be given in the same way (see :doc:`output`).
 
 All sonifications in a figure will use the same audio system and ``duration``. Adding a sonification asking for a different duration raises an error.
+The ``AudioFigure`` defaults to allowing any note or transient triggered towards the end of the sonification to *ring-out* beyond the duration of the combined figure.  Sounds still playing when the figure's duration ends (e.g. the release of the final notes) can *ring out* past it. ``AudioFigure(ring_out=10)`` (the default) lets the mix run for up to 10 seconds beyond the figures, requested duration, ending once it has fallen below -60 dB of the peak. You can use ``ring_out=0`` to stop the audio at exactly the duration, replicating original STRAUSS behaviour.
+
+Shared time axis
+****************
+
+Sonifications in a figure exist on a *common time axis* by default, analogous to visual plots sharing an *x*-axis. This assumes that data mapped to time is in the same units for every sonification (e.g. *days* or *seconds*).
+
+.. note::
+   Strauss does not currently support explicit unit handling (using e.g. `unyt <https://unyt.readthedocs.io>`_), but we are considering adding this option in the future - contact us if this would be useful for you.
+
+Each sonification on this axis has a time *window* - i.e. the range of data values lying within the sonified time range. This can be scaled or shifted with respect to the overall *play range*  covered by the ``AudioFigure``, auto scaled to cover all data values by default (or set my the time ``map_lims`` specified in a style). The *play range* is the stretch of the axis that gets heard, scaled across the figure's requested ``duration``. By default, it stretches to cover all sonification windows (again, analgous to how e.g. ``matplotlib`` scales axes for multiple plotted series), so a sonification whose data only covers part of the play range is only heard over that part:
+
+.. code-block:: python
+
+   fig = strauss.AudioFigure()
+   fig.sonify(x, y, name='tone')                       # x runs 0 to 90
+   fig.sonify(x[x > 45], -y[x > 45], style='windy', name='wind')
+   fig.get_play_range()                                # (0.0, 90.0)
+
+Here, ``'wind'`` is heard over the second half of the audio only. The play range is set explicitly with ``set_play_range``, taking limits individually or as a tuple (in the input data units) or as percentage strings of the overall extent of the windows comprising it. Limits that aren't explicitly set keep their current value, while ``auto=True`` restores the automatic scaling:
+
+.. code-block:: python
+
+   fig.set_play_range(30, 60)          # zoom in on part of the data
+   fig.set_play_range(0, '120%')       # add a 20% silent buffer at the end
+   fig.set_play_range(auto=True)       # back to covering all windows
+
+Data outside a sonification's window or the play range goes unheard: events are dropped and objects are clipped (with very transient de-clicking fades) at the edges. Dropped data doesn't contribute merged events when ``max_notes_per_sec`` is used, but can still optionally be listed in tables (see :doc:`inspecting`). Sonifications are regenerated for a new play range when needed, when the figure is next rendered, saved, played, tabulated or plotted.
+
+To stretch each sonification across the whole duration, regardless of time units, use ``time_scaling='fit'`` as a keyword argument  when calling ``sonify``. This reproduces the original behaviour of previous ``strauss`` versions. A sonification of a single data array, which uses the index of each point as its time, is ``'fit'`` unless it's the first added to the figure.
+
+A warning is given where sonifications sharing the axis map time with different mapping functions (e.g. ``log10`` for one and none for another), as their times are then in different units. Transforming time data before sonifying is preferred to using mapping functions for time.
+
+.. warning::
+   Support for mapping functions (e.g. ``log10``, ``invert``) may be dropped in a future version, at least for the time axis. To be safe, apply any transformation to your data before sonifying, and sonify everything in the same units (e.g. seconds, years, weeks, etc.).
 
 Sonify keywords
 ***************
@@ -70,6 +105,9 @@ Along with the data, ``sonify`` takes these optional keywords:
    * - ``duration``
      - ``10``
      - Length of any sonifications in seconds.
+   * - ``time_scaling``
+     - ``'shared'``
+     - ``'shared'`` places the sonification on the figure's shared time axis, ``'fit'`` stretches it over the whole duration (see `Shared time axis`_).
    * - ``notes``
      - from the style
      - Notes to play overriding any specified in the style, using e.g. a chord name or a list of notes.
@@ -107,7 +145,7 @@ You can list the sonifications in a figure, change their levels, or drop one alt
 Rendering, playing and saving audio
 ***********************************
 
-A figure renders sonifications and produces the overall audio mix when it is displayed or saved, or re-renders it if a sonification or its volume level has changed relative to a previous render. The volume mix is scaled by default with the loudest amplitude peak at 100% volume, to maximise volume contrast. When saving, ``master_volume`` can be set to lower this - either as an amplitude from 0 to 1, or a string in decibels:
+A figure renders sonifications and produces the overall audio mix when it is displayed or saved, or re-renders it if a sonification or its volume level has changed relative to a previous render. Only new or regenerated sonifications are re-rendered, so changing levels or ticks just re-balances the existing audio. The volume mix is scaled by default with the loudest amplitude peak at 100% volume, to maximise volume contrast. When saving, ``master_volume`` can be set to lower this - either as an amplitude from 0 to 1, or a string in decibels:
 
 .. code-block:: python
 

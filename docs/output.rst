@@ -123,14 +123,18 @@ Ticks (provisional)
 
 .. versionadded:: 1.5
 
-"Ticks" are short transient sounds for marking regular steps of the input data for the time axis, like the tick marks on a plot's axis.
-
-The ``add_ticks`` method expects a time interval in the sonification's time units, and a ``name`` referring to which sonification the tickds relate to:
+"Ticks" are short (0.04s default), transient sounds marking values of the input data along the time axis, like the tick marks on a plot's axis. ``add_ticks`` places them across the figure's play range (see :doc:`audio_figure`), in the units of any data getting mapped to time:
 
 .. code-block:: python
 
-   fig.add_ticks(10, name='tone')
+   fig.add_ticks()        # steps chosen automatically
+   fig.add_ticks(10)      # a tick at every multiple of 10
+   fig.add_ticks([0, 10, 20, 40, 80])
 
-Here, a tick sounds to makr multiples of 10 in the units of the ``'tone'`` sonification's input data for the time parameter. ``name`` can be left out when the figure uses a single sonification.
+Without an ``increment``, round steps are chosen automatically, as ``matplotlib`` chooses an axis's ticks. An increment places ticks at its multiples, and a list (as for ``matplotlib``'s ``set_xticks``) places them at the given positions. Calling ``add_ticks`` again replaces the ticks.
 
-Optional keyword arguments are also available: ``duration`` sets the length of each tick in seconds, and ``level`` sets their volume.
+``duration`` is the length of each tick in seconds (``0.04`` by default), and ``level`` is their volume, as an amplitude or a string in decibels relative to the loudest peak across the sonifications (``0.25`` by default).
+
+Once added, ticks are mixed into the figure audio whenever it is rendered, so are included by ``save``, ``hear`` and ``notebook_display``. ``get_tick_times`` returns the tick values and their times in seconds, ``mute_ticks`` mutes them (or unmutes, with ``mute=False``) keeping their settings, and ``remove_ticks`` removes them. Each has a top-level equivalent, e.g. ``strauss.add_ticks()``.
+
+A ``Sonification`` made with the low level interface (see :doc:`elements`) has similar tick functionality. A standalone sonification puits ticks across the time range of its own data, while one in a figure ticks across the figure's set *play range*, such that ticks span the overall figure.
