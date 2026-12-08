@@ -64,12 +64,14 @@ Each sonification on this axis has a time *window* - i.e. the range of data valu
    fig.sonify(x[x > 45], -y[x > 45], style='windy', name='wind')
    fig.get_play_range()                                # (0.0, 90.0)
 
-Here, ``'wind'`` is heard over the second half of the audio only. The play range is set explicitly with ``set_play_range``, taking limits individually or as a tuple (in the input data units) or as percentage strings of the overall extent of the windows comprising it. Limits that aren't explicitly set keep their current value, while ``auto=True`` restores the automatic scaling:
+Here, ``'wind'`` is heard over the second half of the audio only. The play range is set explicitly with ``set_play_range``, taking limits individually or as a tuple (in the input data units), as percentage strings of the overall extent of the windows comprising it, or as the name of a sonification, following the start (lower limit) or end (upper) of its window. Limits that aren't explicitly set stay the same. , while ``auto=True`` restores automatic scaling, and ``auto='overlap'`` scales to where all the sonifications overlap. Whatever sets a limit last represents the current play range, and a limit following a sonification that's removed stays put:
 
 .. code-block:: python
 
    fig.set_play_range(30, 60)          # zoom in on part of the data
    fig.set_play_range(0, '120%')       # add a 20% silent buffer at the end
+   fig.set_play_range('tone', 'wind')  # start of 'tone' to the end of 'wind'
+   fig.set_play_range(auto='overlap')  # only where both play
    fig.set_play_range(auto=True)       # back to covering all windows
 
 ``print_timeline`` sketches the timeline as text, with a row per sonification filled from first time to last: ``█`` where it falls inside the play range (bracketed above and below) and ``░`` outside it. Zoomed in on the middle third:
