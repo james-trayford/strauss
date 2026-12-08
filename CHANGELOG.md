@@ -111,7 +111,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   axis ranges), unless set explicitly with `AudioFigure.set_play_range(lo=None, hi=None,
   auto=False)` (or top-level `strauss.set_play_range`). Limits can be provided separately
   or as a tuple `(lo, hi)`. These are in data units, or percentage strings of the
-  sonifications' total time range (e.g. `'120%'` to add a 20% buffer at the end).
+  sonifications' total time range (e.g. `'120%'` to add a 20% buffer at the end), or
+  the name of a sonification, following the start (`lo`) or end (`hi`) of its window
+  (e.g. `('survey', 'flares')` from pre-merge notebook), and left where it was if that
+  sonification is removed. `auto='overlap'` scales both ends to where every window
+  overlaps (the last to start to the first to end), while `auto=True` returns to
+  covering them all. Whatever sets an end last is represented in the figure's play range.
   `get_play_range()` gives the current range in data units. Data outside its window or the
   play range is dropped, and doesn't contribute to merged sources. Objects are clipped at
   the range limits and silenced outside them. `sonify(..., time_scaling='fit')` stretches

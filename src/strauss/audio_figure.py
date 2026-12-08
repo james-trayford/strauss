@@ -93,6 +93,21 @@ _time_scalings = ('shared', 'fit')
 
 _exclude_keys = ['name', 'level']
 
+
+class _Overlap:
+    """ A play range limit representing where sonifications overlap
+    windows, as set by `set_play_range(auto='overlap')` """
+    def __repr__(self):
+        return "'overlap'"
+
+_OVERLAP = _Overlap()
+
+
+def _is_name_end(val):
+    """ Whether a play range limit is a sonification's name, rather than
+    a percentage string """
+    return isinstance(val, str) and not val.strip().endswith('%')
+
 def fill_from_kwargs(input_kwargs):
         """ function to store provided keyword arguments against defaults
         """
@@ -1184,6 +1199,9 @@ class AudioFigure:
         for h, n in self.figure_hashes.items():
             if n == old:
                 self.figure_hashes[h] = new
+        # as are play range ends set by the sonification's window
+        self.play_range = [new if _is_name_end(v) and v == old else v
+                           for v in self.play_range]
             
     def add(self, soni, name=None, level='0dB', style=None):
         """
@@ -1341,7 +1359,14 @@ class AudioFigure:
         return tick_audio(times, self.ticks['duration'], self.samprate, panenv)
 
     def remove(self, name):
-        """Remove a sonification from the figure."""
+        """Remove a sonification from the figure.
+
+        A play range end set by its window (see :meth:`set_play_range`)
+        stays where it was, at the window's start or end.
+        """
+        for i, val in enumerate(self.play_range):
+            if _is_name_end(val) and val == name:
+                self.play_range[i] = float(self.windows[name][i])
         if name in self.sonifications:
             del self.sonifications[name]
         for d in (self.levels, self.styles, self.calls, self.windows,
@@ -1378,13 +1403,33 @@ class AudioFigure:
             scaling = 'fit'
         return scaling
 
+    def _shared_windows(self, extra=None):
+        """ The windows on the shared time axis
+
+        The window of every :obj:`'shared'` sonification, and of the
+        first sonification added whatever its `time_scaling`. Windows
+        with no finite time data, and sonifications mapping no time
+        data, are left out.
+
+        Args:
+          extra (`optional`, :obj:`tuple`): the window of a shared
+            sonification not yet added, to include
+
+        Returns:
+          windows (:obj:`dict`): (start, end) of each, by name, with
+            `extra` under :obj:`None`
+        """
+        names = list(self.sonifications)
+        wins = {n: self.windows.get(n) for i, n in enumerate(names)
+                if (i == 0) or (self._time_scaling(n) == 'shared')}
+        wins[None] = extra
+        return {n: w for n, w in wins.items()
+                if (w is not None) and np.all(np.isfinite(w))}
+
     def _windows_extent(self, extra=None):
         """ Find the extent of the windows on the shared time axis
 
-        Spans every window of a :obj:`'shared'` sonification, and the
-        window of the first sonification added whatever its
-        `time_scaling`. Windows with no finite time data, and
-        sonifications mapping no time data, are left out.
+        Spans the windows of :meth:`_shared_windows`.
 
         Args:
           extra (`optional`, :obj:`tuple`): the window of a shared
@@ -1394,11 +1439,7 @@ class AudioFigure:
           extent (:obj:`tuple` or :obj:`None`): (start, end), or
             :obj:`None` where no window counts towards it
         """
-        names = list(self.sonifications)
-        wins = [self.windows.get(n) for i, n in enumerate(names)
-                if (i == 0) or (self._time_scaling(n) == 'shared')]
-        wins.append(extra)
-        wins = [w for w in wins if (w is not None) and np.all(np.isfinite(w))]
+        wins = self._shared_windows(extra).values()
         if not wins:
             return None
         return (min(w[0] for w in wins), max(w[1] for w in wins))
@@ -1412,8 +1453,8 @@ class AudioFigure:
 
         Returns:
           play_range (:obj:`tuple` or :obj:`None`): (lo, hi), in input
-            time units, or :obj:`None` where an end autoscales but no
-            sonification has time data to scale it to
+            time units, or :obj:`None` where an end scales to the
+            windows but no sonification has time data to scale it to
 
         Raises:
           ValueError: if the play range resolves to `lo` >= `hi`
@@ -1427,21 +1468,28 @@ class AudioFigure:
           extra (`optional`, :obj:`tuple`): the window of a shared
             sonification not yet added, to autoscale to as well
         """
+        wins = list(self._shared_windows(extra).values())
         extent = self._windows_extent(extra)
-        lo, hi = self.play_range
-        if (extent is None) and ((lo is None) or (hi is None)
-                                 or isinstance(lo, str) or isinstance(hi, str)):
-            return None
-
         if extent is not None and extent[0] == extent[1]:
             # a single moment, e.g. one event, has no extent to scale to.
             # Centre it in a play range one time unit wide
             extent = (extent[0] - 0.5, extent[1] + 0.5)
 
         resolved = []
-        for val, auto in zip((lo, hi), extent or (None, None)):
-            if val is None:
-                resolved.append(float(auto))
+        for i, val in enumerate(self.play_range):
+            if _is_name_end(val):
+                # the start or end of that sonification's window
+                resolved.append(float(self.windows[val][i]))
+            elif not wins and ((val is None) or (val is _OVERLAP)
+                               or isinstance(val, str)):
+                # nothing to scale to
+                return None
+            elif val is None:
+                resolved.append(float(extent[i]))
+            elif val is _OVERLAP:
+                # the last window to start, or the first to end
+                resolved.append(float(max(w[0] for w in wins) if i == 0
+                                      else min(w[1] for w in wins)))
             elif isinstance(val, str):
                 # a percentage of the extent, from its start
                 frac = float(val.strip().rstrip('%')) / 100.
@@ -1460,42 +1508,66 @@ class AudioFigure:
 
         The play range is mapped onto the figure's duration, and data
         outside it is not heard. As with :meth:`matplotlib.axes.Axes.set_xlim`,
-        the ends can be given as a tuple `(lo, hi)`, an end given as
-        :obj:`None` is left as it was, and ends never set autoscale to
-        the extent of the sonifications' windows.
+        the limits can be given as a tuple `(lo, hi)`, a limit given as
+        :obj:`None` is left as it was, and limits never set autoscale to
+        the extent of the sonifications' windows. Last-set limits
+        are used by the current figure, whether given here or by `auto`.
+
+        A limit given as a sonification's name follows the start (for
+        `lo`) or end (for `hi`) of its window, e.g. `('survey', 'flares')`
+        to play from the start of `survey` to the end of `flares`. If
+        that sonification is removed, the limit stays put.
 
         Args:
           lo, hi (`optional`, :obj:`float` or :obj:`str`): start and end
             of the play range, in input time units (after any time
-            mapping functions), or as percentage strings of the windows'
+            mapping functions), as percentage strings of the windows'
             extent, e.g. :obj:`'0%'` for its start, or :obj:`'120%'` to
-            add a tail a fifth its length. `lo` can instead be a tuple
-            `(lo, hi)`, with `hi` not given
-          auto (`optional`, :obj:`bool`): return both ends to
-            autoscaling, before setting any `lo` or `hi` given
+            add a tail a fifth its length, or as the name of a
+            sonification on the shared time axis. `lo` can instead be a
+            tuple `(lo, hi)`, with `hi` not given
+          auto (`optional`, :obj:`bool` or :obj:`str`): :obj:`True`
+            returns both ends to autoscaling over every window, and
+            :obj:`'overlap'` scales them to where every window overlaps,
+            from the last to start to the first to end. Applied before
+            setting any `lo` or `hi` given
 
         Raises:
           ValueError: if `lo` is a tuple not of length 2 or `hi` is also
-            given, an end is a string that is not a percentage, or the
-            play range resolves to `lo` >= `hi`
+            given, `auto` is not one of its options, an end is a string
+            that is neither a percentage nor the name of a sonification
+            on the shared time axis, or the play range resolves to
+            `lo` >= `hi`
         """
         if isinstance(lo, (tuple, list)):
             if (len(lo) != 2) or (hi is not None):
                 raise ValueError("Give the play range as a tuple (lo, hi), "
                                  "or as separate lo and hi.")
             lo, hi = lo
-        new = [None, None] if auto else list(self.play_range)
+        if auto is True:
+            new = [None, None]
+        elif auto == 'overlap':
+            new = [_OVERLAP, _OVERLAP]
+        elif auto is False:
+            new = list(self.play_range)
+        else:
+            raise ValueError(f"auto={auto!r} is not one of True, False or "
+                             "'overlap'.")
+        shared = self._shared_windows()
         for i, val in enumerate((lo, hi)):
             if val is None:
                 continue
-            if isinstance(val, str):
+            if _is_name_end(val) and val not in shared:
+                raise ValueError(f"Play range end '{val}' must be a number, "
+                                 "a percentage string such as '120%', or the "
+                                 "name of a sonification on the shared time "
+                                 f"axis: {list(shared)}.")
+            if isinstance(val, str) and not _is_name_end(val):
                 try:
-                    if not val.strip().endswith('%'):
-                        raise ValueError
                     float(val.strip().rstrip('%'))
                 except ValueError:
-                    raise ValueError(f"Play range end '{val}' must be a number, "
-                                     "or a percentage string such as '120%'.") from None
+                    raise ValueError(f"Play range end '{val}' is not a "
+                                     "percentage, such as '120%'.") from None
             new[i] = val
 
         old = self.play_range
