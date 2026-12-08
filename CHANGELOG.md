@@ -143,8 +143,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `include_unheard=True` option for event and object tables (and the `AudioFigure` table
   getters and top-level `strauss.get_table`) also adds data outside the time played, with
   no time or mapped values, flagged in an `Unheard` column.
-- Tables gain a third header row noting any mapping function input data are given after
-  (`include_input`), e.g. `as -log10(x)` for `['log10', 'invert']`. Mapping plots label
+- Input data columns (`include_input`) note any mapping function transforming their
+  values in a unit header, e.g. `Pitch (input)` over `[-log10(input)]` for
+  `['log10', 'invert']`, letting the column keep its primary name. Mapping plots label
   their input axes the same way, e.g. `-log10(Pitch input)`.
 - Figure mapping plots share an x axis spanning all sonifications, with the play range
   highlighted (what is outside it is faded). Animations run on through the ring-out, the
@@ -276,7 +277,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Table columns now have a nicely formatted name and can also carry a (square-bracketed)
   unit, which uses pandas 'multi-index' functionality to display nicely - e.g.
   `Cutoff Frequency`, `[Hz]`. These survive export to CSV, read back with
-  `header=[0,1,2]`.
+  `header=[0,1]`.
 - Fixed table adds a `unit` column.
 - Units are drawn from the generator `ranges` files if not specified elsewhere, then
   nothing for `pitch` (becomes `Note`). Haven't figured out spectraliser `spectrum` yet

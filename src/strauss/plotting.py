@@ -718,7 +718,7 @@ def _clipped_line(soni, ax, x, y, colour, limits, gap=0.02):
 
 
 def _draw_outside(ax, spec, j, xkey, name, xs, ys, limits, alpha=0.3):
-    """Draw the data outside the play time, faded by a tranlucent panel.
+    """Draw the data outside the play time, faded by a translucent panel.
 
     Events are drawn as points. An object is drawn as a line over
     the extent of the data, highlighting the audible extent
@@ -777,7 +777,7 @@ def _column(table, name):
     """A table column by name, whatever unit it carries.
 
     Args:
-      table (:obj:`pandas.DataFrame`): a table with (name, unit, transform)
+      table (:obj:`pandas.DataFrame`): a table with (name, unit)
         columns, as the table methods return
       name (:obj:`str`): the column's name
 

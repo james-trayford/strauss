@@ -627,16 +627,18 @@ class Sonification:
     def _with_units(self, table):
         """Label a table's columns with the units of their contents.
 
-        Columns are a three-level :obj:`pandas.MultiIndex` with name,
-        unit and any transform, so that units stored per column rather
-        than formatting every entry. This persists with `to_csv`, and is
-        read back with `header=[0,1,2]`. The transform notes any mapping
-        function applied to input data to give values, e.g. `'-log10(x)'`.
+        Columns are a two-level :obj:`pandas.MultiIndex` of name and
+        unit, so that units are stored per column rather than formatting
+        every entry. This persists with `to_csv`, and is read back with
+        `header=[0,1]`.
 
         Note:
           Columns holding no numerical quantity (e.g. `source`, `note`)
           and input data columns, whose units are the user's own, are
-          labelled with an empty unit.
+          labelled with an empty unit. Where a mapping function is
+          applied to give an input column's values, its unit shows the
+          function instead, e.g. `[-log10(input)]`, so the column keeps
+          its name.
 
         Args:
           table (:obj:`pandas.DataFrame`): table with plain columns
@@ -645,25 +647,23 @@ class Sonification:
           table (:obj:`pandas.DataFrame`): the same table, with name and
           unit columns
         """
-        names, units, transforms = [], [], []
+        names, units = [], []
         for column in table.columns:
             if column.endswith('_input'):
-                # input values are the data as given, in the user's own units
+                # input values are the data as given, in the user's own
+                # units, after any mapping function (e.g. '-log10(input)')
                 key = column[:-len('_input')]
-                # note any transform (e.g. '-log10(x)')
                 expr = map_func_expression(
-                    getattr(self.sources, 'map_funcs', {}).get(key))
+                    getattr(self.sources, 'map_funcs', {}).get(key), var='input')
                 names.append(f'{display_name(key)} (input)')
-                transforms.append('' if expr is None else f'as {expr}')
-                units.append('')
+                units.append('' if expr is None else f'[{expr}]')
             else:
                 names.append(display_name(column))
                 unit = self._param_unit(column)
                 # bracket it, to read as a unit rather than as a second name
                 units.append(f'[{unit}]' if unit else '')
-                transforms.append('')
 
-        table.columns = pd.MultiIndex.from_arrays([names, units, transforms])
+        table.columns = pd.MultiIndex.from_arrays([names, units])
 
         return table
 
