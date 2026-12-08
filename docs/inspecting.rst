@@ -52,7 +52,7 @@ Tables
    2      0.05       14.32
    ...
 
-With ``include_input=True``, each parameter also gets a column of the input data it was mapped from. Where a mapping function is applied (e.g. ``log10``),  columns give the output of these columns, i.e. the values actually used for mapping, noted in a third header row (e.g. ``as -log10(x)`` for ``['log10', 'invert']``). 
+With ``include_input=True``, each parameter also gets a column of the input data it was mapped from. Where a mapping function is applied (e.g. ``log10``),  columns give the output of these columns, i.e. the values actually used for mapping, noted in place of the column's unit (e.g. ``Pitch (input)`` over ``[-log10(input)]`` for ``['log10', 'invert']``), so the column keeps its name. 
 
 Data outside the play range (see *Shared time axis* in :doc:`audio_figure`) is omitted from the tables by default. However, setting ``include_unheard=True`` adds these omitted data points as rows with no time or mapped values, and flagged via an ``Unheard`` column.
 
