@@ -23,7 +23,7 @@ What's new in 1.5
 -----------------
 
 * :doc:`quickstart`: sonify data in a line with ``strauss.sonify``, using built-in or your own :doc:`styles`.
-* :doc:`audio_figure`: combine sonifications in one mix, with their own levels.
+* :doc:`audio_figure`: combine sonifications into a master mix with individually set volume levels, and making use of a common 'timeline' where input units for time mappings are assumed to be the same by default.
 * :doc:`inspecting`: tables and plots of how data became sound.
 * :doc:`aliases`: call samples by name, and speak phrases with the ``Speech`` generator.
 * :doc:`output`: pairwise surround panning, one ``save`` for every audio system, and ticks.

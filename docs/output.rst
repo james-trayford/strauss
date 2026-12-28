@@ -137,4 +137,4 @@ Without an ``increment``, round steps are chosen automatically, as ``matplotlib`
 
 Once added, ticks are mixed into the figure audio whenever it is rendered, so are included by ``save``, ``hear`` and ``notebook_display``. ``get_tick_times`` returns the tick values and their times in seconds, ``mute_ticks`` mutes them (or unmutes, with ``mute=False``) keeping their settings, and ``remove_ticks`` removes them. Each has a top-level equivalent, e.g. ``strauss.add_ticks()``.
 
-A ``Sonification`` made with the low level interface (see :doc:`elements`) has similar tick functionality. A standalone sonification puits ticks across the time range of its own data, while one in a figure ticks across the figure's set *play range*, such that ticks span the overall figure.
+A ``Sonification`` made with the low level interface (see :doc:`elements`) has similar tick functionality. A standalone sonification puts ticks across the time range of its own data, while one in a figure ticks across the figure's set *play range*, such that ticks span the overall figure.

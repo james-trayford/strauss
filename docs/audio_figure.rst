@@ -44,7 +44,7 @@ Channels and duration
 
 A figure's audio system, e.g. ``'mono'``, ``'stereo'`` or ``'5.1'``, is set on creation, as ``AudioFigure(system=...)``, or with ``channels=`` when calling the ``strauss.sonify`` function that creates a new figure implicitly. For surround systems, ``surround_mixing=`` can be given in the same way (see :doc:`output`).
 
-All sonifications in a figure use the same audio system and ``duration``, set by the initial sonification. Later sonifications take the figure's duration unless given a differentone explicitly, which raises an error.
+All sonifications in a figure use the same audio system and ``duration``, set by the initial sonification. Later sonifications take the figure's duration unless given a different one explicitly, which raises an error.
 The ``AudioFigure`` defaults to allowing any note or transient triggered towards the end of the sonification to *ring-out* beyond the duration of the combined figure.  Sounds still playing when the figure's duration ends (e.g. the release of the final notes) can *ring out* past it. ``AudioFigure(ring_out=10)`` (the default) lets the mix run for up to 10 seconds beyond the figures, requested duration, ending once it has fallen below -60 dB of the peak. You can use ``ring_out=0`` to stop the audio at exactly the duration, replicating original STRAUSS behaviour.
 
 Shared time axis (provisional)
@@ -64,7 +64,7 @@ Each sonification on this axis has a time *window* - i.e. the range of data valu
    fig.sonify(x[x > 45], -y[x > 45], style='windy', name='wind')
    fig.get_play_range()                                # (0.0, 90.0)
 
-Here, ``'wind'`` is heard over the second half of the audio only. The play range is set explicitly with ``set_play_range``, taking limits individually or as a tuple (in the input data units), as percentage strings of the overall extent of the windows comprising it, or as the name of a sonification, following the start (lower limit) or end (upper) of its window. Limits that aren't explicitly set stay the same. , while ``auto=True`` restores automatic scaling, and ``auto='overlap'`` scales to where all the sonifications overlap. Whatever sets a limit last represents the current play range, and a limit following a sonification that's removed stays put:
+Here, ``'wind'`` is heard over the second half of the audio only. The play range is set explicitly with ``set_play_range``, taking limits individually or as a tuple (in the input data units), as percentage strings of the overall extent of the windows comprising it, or as the name of a sonification, following the start (lower limit) or end (upper) of its window. Limits that aren't explicitly set stay the same, while ``auto=True`` restores automatic scaling, and ``auto='overlap'`` scales to where all the sonifications overlap. Whatever sets a limit last represents the current play range, and a limit following a sonification that's removed stays put:
 
 .. code-block:: python
 
