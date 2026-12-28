@@ -1406,10 +1406,10 @@ class AudioFigure:
     def _shared_windows(self, extra=None):
         """ The windows on the shared time axis
 
-        The window of every :obj:`'shared'` sonification, and of the
-        first sonification added whatever its `time_scaling`. Windows
-        with no finite time data, and sonifications mapping no time
-        data, are left out.
+        The window of each :obj:`'shared'` sonification or that of
+        the first :obj:`'fit'`-type if none are included, to provide
+        units for time axes. Windows with no finite time data, and
+        sonifications that don't map time (or time-evo), are left out.
 
         Args:
           extra (`optional`, :obj:`tuple`): the window of a shared
@@ -1419,12 +1419,16 @@ class AudioFigure:
           windows (:obj:`dict`): (start, end) of each, by name, with
             `extra` under :obj:`None`
         """
-        names = list(self.sonifications)
-        wins = {n: self.windows.get(n) for i, n in enumerate(names)
-                if (i == 0) or (self._time_scaling(n) == 'shared')}
+        wins = {n: self.windows.get(n) for n in self.sonifications}
         wins[None] = extra
-        return {n: w for n, w in wins.items()
+        wins = {n: w for n, w in wins.items()
                 if (w is not None) and np.all(np.isfinite(w))}
+        shared = {n: w for n, w in wins.items()
+                  if (n is None) or (self._time_scaling(n) == 'shared')}
+        if shared:
+            return shared
+        else:
+            return dict(list(wins.items())[:1])
 
     def _windows_extent(self, extra=None):
         """ Find the extent of the windows on the shared time axis
@@ -1510,7 +1514,9 @@ class AudioFigure:
         outside it is not heard. As with :meth:`matplotlib.axes.Axes.set_xlim`,
         the limits can be given as a tuple `(lo, hi)`, a limit given as
         :obj:`None` is left as it was, and limits never set autoscale to
-        the extent of the sonifications' windows. Last-set limits
+        the extent of the sonifications' windows. `time_scaling='fit'`
+        only dictates the play range if it is the first sonification set in
+        a figure where all sonifications use this setting. Last-set limits
         are used by the current figure, whether given here or by `auto`.
 
         A limit given as a sonification's name follows the start (for

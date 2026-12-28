@@ -120,10 +120,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `get_play_range()` gives the current range in data units. Data outside its window or the
   play range is dropped, and doesn't contribute to merged sources. Objects are clipped at
   the range limits and silenced outside them. `sonify(..., time_scaling='fit')` stretches
-  a sonification over the whole duration, replicating the old behaviour. A sonification of
-  a single data array maps the array index to time and is `'fit'`, unless it's the first.
-  Changing the play range usually requires regenerating sonifications, done lazily (on the
-  next render, save, hear, table or plot).
+  a sonification over the whole duration, replicating the old behaviour. Its window doesn't
+  dictate the play range, unless all sonifications are `'fit'`: then the first sets it. A
+  sonification of a single data array maps the array index to time and is `'fit'`, unless
+  it's the first. Changing the play range usually requires regenerating sonifications, done
+  lazily (on the next render, save, hear, table or plot).
 - `AudioFigure.sonify` warns where a sonification sharing the time axis maps time with a
   different function from the first (e.g. `log10` against none), as its times are then in
   different units. Transforming time data before sonifying is preferred over mapping

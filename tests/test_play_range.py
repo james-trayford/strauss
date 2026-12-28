@@ -56,3 +56,32 @@ def test_bad_ends_raise(fig, kwargs):
     with pytest.raises(ValueError):
         fig.set_play_range(**kwargs)
     assert fig.play_range == before
+
+
+@pytest.fixture
+def fit_first():
+    """A fitted layer timed by row number, then one sharing days 1472 - 1558."""
+    rows = np.arange(1625.)
+    days = np.linspace(1472, 1558, 20)
+    fig = AudioFigure()
+    fig.sonify(rows, np.sin(rows/50) + 2, name='rows', time_scaling='fit')
+    fig.sonify(days, np.linspace(1, 2, 20), style='mallets', name='days')
+    return fig
+
+
+@pytest.mark.parametrize('auto', [True, 'overlap'])
+def test_fit_first_leaves_axis_to_shared(fit_first, auto):
+    fit_first.set_play_range(auto=auto)
+    assert fit_first.get_play_range() == pytest.approx(fit_first.windows['days'])
+    # so the shared layer is heard over the whole duration
+    fit_first._refresh()
+    assert fit_first.time_lims['days'] == pytest.approx(fit_first.windows['days'])
+    assert fit_first.time_lims['rows'] == pytest.approx(fit_first.windows['rows'])
+
+
+def test_all_fit_uses_first():
+    fig = AudioFigure()
+    for name, end in (('a', 10), ('b', 50)):
+        t = np.linspace(0, end, 20)
+        fig.sonify(t, np.sin(t) + 2, name=name, time_scaling='fit')
+    assert fig.get_play_range() == pytest.approx(fig.windows['a'])
