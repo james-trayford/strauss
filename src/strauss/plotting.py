@@ -1551,7 +1551,7 @@ def animate_columns(columns, duration, write_audio, fname=None, fps=30,
     every column over `duration` seconds, as :func:`animate_mapping`
     runs one. `write_audio(path)` saves the audio for the video, which
     opens with a caption of `lead` seconds, and `max_panels` applies
-    to each column. The other arguments are as for 
+    to each column. The other arguments are as for
     :meth:`strauss.sonification.Sonification.animate_mapping`, with
     `kwargs` passed to :func:`plot_columns`.
     """

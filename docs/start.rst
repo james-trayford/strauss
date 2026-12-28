@@ -134,7 +134,7 @@ Strauss uses our favoured engine, prioritising :code:`kokoro`, (or
 A :code:`kokoro` voice is named :code:`<language><gender>_<name>`, so :code:`'af_heart'` is an
 American female voice and :code:`'bf_emma'` a British female one. See the voice list at:
 `hexgrad/Kokoro-82M VOICES.md <https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md>`_.
-The voice used for an audio figure caption is set via :code:`set_caption('...', voice='af_heart')`,for a standalone sonification's with :code:`Sonification(ttsmodel='af_heart')`, and for spoken
+The voice used for an audio figure caption is set via :code:`set_caption('...', voice='af_heart')`, for a standalone sonification's with :code:`Sonification(ttsmodel='af_heart')`, and for spoken
 sources with :code:`Speech(voice='af_heart')`.
 
 Your first sonification

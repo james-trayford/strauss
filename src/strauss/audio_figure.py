@@ -394,6 +394,7 @@ class AudioFigure:
                 self.sonifications[name].caption = sonpars['caption']
                 # and for when it is next re-run
                 self.calls[name]['kwargs']['caption'] = sonpars['caption']
+                self._check_overridden_captions([name])
             if not actions:
                 actions.append('skipping')
             print(mssg + ' and '.join(actions) + '...')
@@ -1304,6 +1305,8 @@ class AudioFigure:
 
         # the shared time axis may have changed
         self.is_stale = True
+
+        self._check_overridden_captions([name])
         
         return name
         
@@ -1322,12 +1325,16 @@ class AudioFigure:
 
         Where this isn't set, the captions of the figure's
         sonifications (if any) are spoken instead, one after another in
-        the order they were added.
+        the order they were added (see :ref:`captioning individual
+        sonifications <sonification-captions>`). Setting a caption
+        overrides these, with a warning.
 
         Args:
           caption (:obj:`str`): the text to speak. :obj:`''` gives no
             caption, whether or not the sonifications have their own,
-            and :obj:`None` returns to using theirs
+            and :obj:`None` returns to using theirs (see
+            :ref:`captioning individual sonifications
+            <sonification-captions>`)
           voice (`optional`): the text-to-speech voice, in the form the
             current engine expects (see
             :func:`strauss.tts_caption.getVoices`). Defaults to any
@@ -1340,6 +1347,24 @@ class AudioFigure:
         # spoken on output, so there's no need to re-render or remix
         self.caption = caption
         self.caption_voice = voice
+        self._check_overridden_captions(self.sonifications)
+
+    def _check_overridden_captions(self, names):
+        """ Warn if the figure's caption overrides those of sonifications
+
+        An empty figure caption is a choice to have none, so doesn't warn.
+
+        Args:
+          names (:obj:`iterable`): the sonifications to check
+        """
+        if not (self.caption or '').strip():
+            return
+        unused = [name for name in names
+                  if str(self.sonifications[name].caption or '').strip()]
+        if unused:
+            warnings.warn(f"The figure's caption is used instead of those of its "
+                          f"sonifications: {unused}. Use set_caption(None) to "
+                          "revert to using them.", stacklevel=3)
 
     def _resolve_caption(self):
         """ The caption to read out: set or concatenated from sonifications
@@ -1396,7 +1421,7 @@ class AudioFigure:
         return np.pad(audio, ((0, int(_caption_pause*self.samprate)), (0, 0)))
 
     def _output_audio(self, embed_caption=True):
-        """ The total audio to output: any caption, then the conctent
+        """ The total audio to output: any caption, then the content
 
         Kept apart from `master_audio`, so that times in the mix (e.g. of
         ticks) are from the start of the play range.

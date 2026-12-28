@@ -46,7 +46,8 @@ def make_fig(captions=(None,), **kwargs):
 
 def test_figure_caption_takes_precedence(spoken):
     fig = make_fig(['One.', 'Two.'])
-    fig.set_caption('The whole figure.', voice='v')
+    with pytest.warns(UserWarning, match=r"\['s0', 's1'\]"):
+        fig.set_caption('The whole figure.', voice='v')
     fig.render()
     # nothing is spoken until output, and then not the unused captions
     assert spoken == []
@@ -75,6 +76,31 @@ def test_empty_and_none():
     assert fig._resolve_caption() == ('One.', None)
     with pytest.raises(TypeError):
         fig.set_caption(3)
+
+
+def test_warns_of_overridden_captions():
+    fig = make_fig([None])
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        # nothing to override, or no caption chosen
+        fig.set_caption('Figure.')
+        fig.sonify(x, y + 1, name='plain', duration=1)
+        fig.set_caption('')
+        fig.sonify(x, y + 2, name='late', duration=1, caption='Late.')
+        fig.set_caption(None)
+    with pytest.warns(UserWarning, match=r"\['late'\]"):
+        fig.set_caption('Figure.')
+    # adding a captioned sonification after, or captioning one
+    with pytest.warns(UserWarning, match=r"\['later'\]"):
+        fig.sonify(x, y + 3, name='later', duration=1, caption='Later.')
+    with pytest.warns(UserWarning, match=r"\['plain'\]"):
+        fig.sonify(x, y + 1, name='plain', duration=1, caption='Now.')
+    # output, and re-running for a new play range, don't repeat it
+    with warnings.catch_warnings():
+        warnings.filterwarnings('error', message="The figure's caption")
+        fig.set_play_range(2, 8)
+        fig.render()
+        fig._output_audio()
 
 
 def test_removed_sonification_drops_its_caption():

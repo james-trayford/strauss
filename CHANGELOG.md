@@ -143,7 +143,8 @@ including before `2.0.0`.
   `strauss.set_caption`, adding a spoken caption before sonifications are heard. Captions
   are included by `save` (unless `embed_caption=False`), `hear`, `notebook_display` and `animate_mapping` videos. In videos, the playhead waits for caption to finish. Without a
   caption, any captions of the figure's sonifications are spoken in the order added
-  (previously these were dropped).
+  (previously these were dropped). A warning is given if the figure's caption overrides
+  any of these.
 - *(provisional)* `AudioFigure.add_ticks(increment=None, duration=0.04, level=0.25)` and top-level
   `strauss.add_ticks`, marking values of the input data mapped to time across the play
   range, chosen automatically (as for a matplotlib axis) where not given, in regular

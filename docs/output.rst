@@ -115,7 +115,9 @@ A *caption* is a phrase spoken using text-to-speech at the start of the audio, u
 
    fig.set_caption('The brightness of a pulsating star over ten days.')
 
-or ``strauss.set_caption`` for the active figure. Setting the caption again replaces the caption, and a ``voice`` can be chosen (see :doc:`start`). After the sonifications play. Captions are included by ``save``, ``hear`` and ``notebook_display``, and in videos made by ``animate_mapping``, where the playhead waits for the caption to finish. Use ``fig.save('mix.wav', embed_caption=False)`` to leave it out of a file.
+or ``strauss.set_caption`` for the active figure. Setting the caption again replaces the caption, and a ``voice`` can be chosen (see :doc:`start`). The sonifications play after the caption. Captions are included by ``save``, ``hear`` and ``notebook_display``, and in videos made by ``animate_mapping``, where the playhead waits for the caption to finish. Use ``fig.save('mix.wav', embed_caption=False)`` to leave it out of a file.
+
+.. _sonification-captions:
 
 Individual sonifications can also be given a ``caption``:
 
@@ -123,7 +125,7 @@ Individual sonifications can also be given a ``caption``:
 
    strauss.sonify(x, y, caption='The brightness of a pulsating star over ten days.')
 
-These are only used if the figure has no caption of its own, when they are spoken one after another, in the order the sonifications were added. ``fig.set_caption('')`` corresponds to no caption, and can be used to remove an existing one, while ``fig.set_caption(None)`` can be invoked to revert to using sonification-level captions if any have been set.
+These are only used if the figure has no caption of its own, when they are spoken one after another, in the order the sonifications were added. ``fig.set_caption('')`` corresponds to no caption, and can be used to remove an existing one, while ``fig.set_caption(None)`` can be invoked to revert to using sonification-level captions if any have been set. A warning is given when the figure's caption overrides any set for particular sonifications.
 
 The text-to-speech engines used are described in :doc:`aliases`, with captioning needing one to be installed.
 

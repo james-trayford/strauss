@@ -258,7 +258,7 @@ def caption_audio(caption, samprate, voice=None):
     """
     if voice is None:
         voice = default_tts_voice
-    # pyttsx3 voicea specified as dicta, so can't be keys themselves
+    # pyttsx3 voices are specified as dicts, so can't be keys themselves
     key = (caption, repr(voice), ttsMode, samprate)
     if key not in _caption_cache:
         # use a temporary directory to ensure caption file cleanup
