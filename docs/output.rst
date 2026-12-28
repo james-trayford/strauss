@@ -103,20 +103,29 @@ The master audio is scaled so that its loudest peak is at the value specified ``
 
    fig.save('mix.wav', master_volume='-3 dB')
 
-Captions
-********
+Captions (provisional)
+**********************
 
 .. versionchanged:: 1.5
-   Captions can use the ``kokoro`` text-to-speech engines.
+   Captions belong to the audio figure, and can use the ``kokoro`` TTS engines.
 
-A *caption* is a phrase spoken using text-to-speech at the start 
-(or end) of the audio, and used to provide helpful context for understanding the sonification. Provide one with the ``caption`` keyword when sonifying:
+A *caption* is a phrase spoken using text-to-speech at the start of the audio, used to provide helpful context for understanding the sonification. A caption describes the whole audio figure, and is set using ``set_caption``:
+
+.. code-block:: python
+
+   fig.set_caption('The brightness of a pulsating star over ten days.')
+
+or ``strauss.set_caption`` for the active figure. Setting the caption again replaces the caption, and a ``voice`` can be chosen (see :doc:`start`). After the sonifications play. Captions are included by ``save``, ``hear`` and ``notebook_display``, and in videos made by ``animate_mapping``, where the playhead waits for the caption to finish. Use ``fig.save('mix.wav', embed_caption=False)`` to leave it out of a file.
+
+Individual sonifications can also be given a ``caption``:
 
 .. code-block:: python
 
    strauss.sonify(x, y, caption='The brightness of a pulsating star over ten days.')
 
-Captions are spoken in the order their sonifications were added, before the mix plays. The text-to-speech engines used for this are described in :doc:`aliases`, with captioning needing one to be installed.
+These are only used if the figure has no caption of its own, when they are spoken one after another, in the order the sonifications were added. ``fig.set_caption('')`` corresponds to no caption, and can be used to remove an existing one, while ``fig.set_caption(None)`` can be invoked to revert to using sonification-level captions if any have been set.
+
+The text-to-speech engines used are described in :doc:`aliases`, with captioning needing one to be installed.
 
 Ticks (provisional)
 *******************

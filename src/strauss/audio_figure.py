@@ -33,7 +33,7 @@ from .channels import audio_channels
 from .utilities import const_or_evo, nested_dict_idx_reassign, apply_fades, rescale_values, NoSoundDevice, is_notebook
 from .utilities import ring_out_length, tick_positions, tick_audio, check_tick_settings
 from .utilities import write_audio, ffmpeg_layout, peak_to_int32, play_audio, mixdown_stereo, INTMAX32
-from .tts_caption import render_caption
+from .tts_caption import caption_audio
 from scipy.io import wavfile
 import IPython.display as ipd
 import subprocess as sp
@@ -92,6 +92,9 @@ _kw_defaults = {
 _time_scalings = ('shared', 'fit')
 
 _exclude_keys = ['name', 'level']
+
+# seconds of silence between a figure's caption, and its content
+_caption_pause = 0.5
 
 
 class _Overlap:
@@ -289,6 +292,11 @@ class AudioFigure:
         # tick specification from add_ticks
         self.ticks = None
 
+        # caption set via set_caption, where None uses any sonification-level
+        # captions
+        self.caption = None
+        self.caption_voice = None
+
         # Store any prescribed styles
         self.styles = {}
 
@@ -335,6 +343,9 @@ class AudioFigure:
             duration (float, optional): the length in seconds. Defaults to the
                                     figure's duration, set by the first
                                     sonification (where it defaults to 10s).
+            caption (str, optional): a caption to say before the figure content,
+                                    used if the figure isn't given one of its
+                                    own (see `set_caption`).
             **kwargs: Additional parameters to override or supplement the style.
                                     Keywords not recognised raise a warning.
 
@@ -353,7 +364,8 @@ class AudioFigure:
 
         # We analyse if this is a repeat sonification...
         # Initially filter relevent keys
-        kwargs_to_hash = {k: v for k, v in sonpars.items() if k not in _exclude_keys}
+        kwargs_to_hash = {k: v for k, v in sonpars.items()
+                          if k not in _exclude_keys + ['caption']}
         args_to_hash = [arg_hash(arg) for arg in args]
 
         # Put it in a dictionary, and get a unique hash
@@ -377,6 +389,11 @@ class AudioFigure:
             if (sonpars['level'] != self.levels[name]):
                 actions.append(f"re-setting level to {sonpars['level']}")
                 self.set_level(name, sonpars['level'])
+            if sonpars['caption'] != self.sonifications[name].caption:
+                actions.append('updating its caption')
+                self.sonifications[name].caption = sonpars['caption']
+                # and for when it is next re-run
+                self.calls[name]['kwargs']['caption'] = sonpars['caption']
             if not actions:
                 actions.append('skipping')
             print(mssg + ' and '.join(actions) + '...')
@@ -1138,7 +1155,9 @@ class AudioFigure:
         Draws the figure of :meth:`plot_mapping`, and runs a playhead
         across every column at the pace of the sonifications, as
         :meth:`strauss.sonification.Sonification.animate_mapping` does
-        for one. The video's audio is the `AudioFigure`'s master mix. 
+        for one. The video's audio is the `AudioFigure`'s master mix,
+        as saved by :meth:`save`, whichever sonifications are shown. The
+        playhead waits at the start while any caption is spoken.
         Renders the figure first if needed.
 
         Args:
@@ -1159,22 +1178,28 @@ class AudioFigure:
           animation, when no `fname` is given
         """
         columns = self._mapping_columns(name)
-        if len(columns) == 1:
-            (name, soni), = columns.items()
-            kwargs.setdefault('title', name)
-            return soni.animate_mapping(fname, fps, dpi, highlight, preview_fps,
-                                        max_panels, ffmpeg_output, waveform,
-                                        audio_codec, **kwargs)
         if (fname is not None or waveform) and not self.is_rendered:
             # the video and waveform need rendering!
             self.render()
         # run over the mix, ringing out past the duration once rendered
         duration = (self.master_audio.shape[0] / self.samprate
                     if self.is_rendered else self.length)
+        # a preview is silent, so has no caption to wait for
+        lead = (0. if fname is None
+                else self._caption_audio().shape[0] / self.samprate)
+        if len(columns) == 1:
+            (name, soni), = columns.items()
+            kwargs.setdefault('title', name)
+            return plotting.animate_mapping(soni, fname, fps, dpi, highlight,
+                                            preview_fps, max_panels,
+                                            ffmpeg_output, waveform, audio_codec,
+                                            write_audio=self.save,
+                                            duration=duration, lead=lead,
+                                            **kwargs)
         return plotting.animate_columns(columns, duration, self.save, fname,
                                         fps, dpi, highlight, preview_fps,
                                         max_panels, ffmpeg_output, waveform,
-                                        audio_codec, **kwargs)
+                                        audio_codec, lead, **kwargs)
 
     def list_tables(self):
         """Print the tables available from this figure.
@@ -1282,6 +1307,107 @@ class AudioFigure:
         
         return name
         
+    def set_caption(self, caption, voice=None):
+        """ Set the figure's caption, spoken before its audio
+
+        .. note::
+            Provisional: this feature is new, and it may change in a
+            future release.
+
+        The caption is spoken using text-to-speech (see
+        :obj:`strauss.tts_caption`), followed by a short pause and then
+        the figure's mix. It is included by :meth:`save`, :meth:`hear`,
+        :meth:`notebook_display` and the videos of
+        :meth:`animate_mapping`. Calling this again replaces it.
+
+        Where this isn't set, the captions of the figure's
+        sonifications (if any) are spoken instead, one after another in
+        the order they were added.
+
+        Args:
+          caption (:obj:`str`): the text to speak. :obj:`''` gives no
+            caption, whether or not the sonifications have their own,
+            and :obj:`None` returns to using theirs
+          voice (`optional`): the text-to-speech voice, in the form the
+            current engine expects (see
+            :func:`strauss.tts_caption.getVoices`). Defaults to any
+            set for the sonifications' captions if using those
+            (their `ttsmodel`), or otherwise the engine's default
+        """
+        if caption is not None and not isinstance(caption, str):
+            raise TypeError("caption must be a string, or None (to use the "
+                            f"sonifications' captions), not {type(caption).__name__}.")
+        # spoken on output, so there's no need to re-render or remix
+        self.caption = caption
+        self.caption_voice = voice
+
+    def _resolve_caption(self):
+        """ The caption to read out: set or concatenated from sonifications
+
+        Returns:
+          :obj:`tuple`: `(text, voice)`, with the text empty for no
+          caption, and :obj:`None` for the engine's default voice
+        """
+        if self.caption is not None:
+            return self.caption.strip(), self.caption_voice
+
+        captioned = [soni for soni in self.sonifications.values()
+                     if str(soni.caption or '').strip()]
+        lines = []
+        for soni in captioned:
+            line = str(soni.caption).strip()
+            # ensure captions are spoken as separate sentences
+            if line.rstrip('"\')’”')[-1:] not in tuple('.!?…'):
+                line += '.'
+            lines.append(line)
+
+        voice = self.caption_voice
+        if voice is None:
+            voices = [soni.ttsmodel for soni in captioned
+                      if soni.ttsmodel is not None]
+            if voices:
+                voice = voices[0]
+                if any(v != voice for v in voices[1:]):
+                    warnings.warn("The sonification captions have different "
+                                  "voices, but are spoken together using the "
+                                  f"first, {voice}. Choose one with set_caption.",
+                                  stacklevel=3)
+        return '\n'.join(lines), voice
+
+    def _caption_audio(self):
+        """ Make the caption audio, with the pause following it
+
+        Returns:
+          audio (:obj:`ndarray`): (samples, channels), peaking at 1, and
+            of no samples without a caption
+        """
+        nchan = self.channels.Nmics
+        text, voice = self._resolve_caption()
+        if not text:
+            return np.zeros((0, nchan))
+        speech = caption_audio(text, self.samprate, voice)
+        # captions placed front & centre
+        panenv = np.array([self.channels.mics[i].antenna(0, 0.5*np.pi)
+                           for i in range(nchan)])
+        audio = speech[:, None] * panenv
+        peak = np.abs(audio).max(initial=0)
+        if peak > 0:
+            audio /= peak
+        return np.pad(audio, ((0, int(_caption_pause*self.samprate)), (0, 0)))
+
+    def _output_audio(self, embed_caption=True):
+        """ The total audio to output: any caption, then the conctent
+
+        Kept apart from `master_audio`, so that times in the mix (e.g. of
+        ticks) are from the start of the play range.
+        """
+        if not embed_caption:
+            return self.master_audio
+        speech = self._caption_audio()
+        if not speech.shape[0]:
+            return self.master_audio
+        return np.concatenate([peak_to_int32(speech), self.master_audio])
+
     def add_ticks(self, increment=None, duration=0.04, level=0.25):
         """ Add ticks marking regular steps of the play range
 
@@ -1780,24 +1906,24 @@ class AudioFigure:
             self.render()
 
         # the notebook player only supports up to stereo
-        outfmt = mixdown_stereo(self.master_audio, self.system)
+        outfmt = mixdown_stereo(self._output_audio(), self.system)
         ipd.display(ipd.Audio(outfmt.T,rate=self.samprate, autoplay=False))
 
     def hear(self):
         """ Play the mixed audio figure directly to the sound device
 
-        For playback outside a notebook. Renders first if the figure
-        has not been rendered already, then streams the mix to the
-        default sound output (speakers, headphones, etc.) via
+        For playback outside a notebook, with any caption. Renders first
+        if the figure has not been rendered already, then streams the mix
+        to the default sound output (speakers, headphones, etc.) via
         ``sounddevice``, with every channel where the device has
         enough outputs, else mixed down (see :obj:`utilities.play_audio`).
         """
         if not self.is_rendered:
             self.render()
-        play_audio(self.master_audio / INTMAX32, self.samprate, self.system,
+        play_audio(self._output_audio() / INTMAX32, self.samprate, self.system,
                    label="AudioFigure")
 
-    def save(self, fname, master_volume=1.):
+    def save(self, fname, master_volume=1., embed_caption=True):
         """ Save the mixed audio figure to a file
 
         Renders first if the figure has not been rendered already. As
@@ -1812,12 +1938,14 @@ class AudioFigure:
             largest volume peak, from 0-1, or an attenuation below the
             maximum volume, specified as a string in decibels, e.g. 
             :obj:`'-6 dB'`
+          embed_caption (:obj:`bool`) Whether to include the caption,
+            if there is one (see :meth:`set_caption`)
         """
         # combine and write out file
         if not self.is_rendered:
             self.render()
 
-        write_audio(fname, self.samprate, self.master_audio,
+        write_audio(fname, self.samprate, self._output_audio(embed_caption),
                     layout=ffmpeg_layout(self.channels.setup),
                     master_volume=master_volume)
 

@@ -139,6 +139,11 @@ including before `2.0.0`.
   triggered towards the end can sound out. `0` is a hard stop at the requested
   duration, as before. Also `Sonification(ring_out=...)` for individual sonifications, off
   (`0`) by default.
+- *(provisional)* `AudioFigure.set_caption(caption, voice=None)` and top-level
+  `strauss.set_caption`, adding a spoken caption before sonifications are heard. Captions
+  are included by `save` (unless `embed_caption=False`), `hear`, `notebook_display` and `animate_mapping` videos. In videos, the playhead waits for caption to finish. Without a
+  caption, any captions of the figure's sonifications are spoken in the order added
+  (previously these were dropped).
 - *(provisional)* `AudioFigure.add_ticks(increment=None, duration=0.04, level=0.25)` and top-level
   `strauss.add_ticks`, marking values of the input data mapped to time across the play
   range, chosen automatically (as for a matplotlib axis) where not given, in regular
@@ -217,6 +222,12 @@ including before `2.0.0`.
   voice at render time, so `set_engine()` after import takes effect. The default voice
   for `kokoro` and `kokoro-onnx` is `bf_emma`.
 
+- Captions are generated when first needed for output rather than by `render`, and kept in
+  memory, so aren't repeated as the rest of the audio changes.
+- `AudioFigure.sonify()` re-run when only a `caption` differs updates the caption, rather
+  than adding a second copy of the sonification.
+- `AudioFigure.animate_mapping` now always uses the figure for a video's audio.
+
 ### Deprecated
 
 - `Sonification.save_combined`, superseded by `save`, which handles all setups.
@@ -229,6 +240,12 @@ including before `2.0.0`.
 
 ### Fixes
 
+- `Sonification.save_stereo()` puts the caption before the sonification, as `save` does,
+  rather than after it. This also cut the caption from `Sonification.animate_mapping`
+  videos, which now open with it.
+- `Sonification.save_stereo()` inverted the left channel with recent versions of `wavio`, so
+  files (and `Sonification.animate_mapping` videos) fell silent if mixed down to mono, and
+  mono sonifications were saved with two channels.
 - `AudioFigure.rename()` failed on its table of sonification hashes, and `remove()` left
   the hashes behind, so re-sonifying or re-rendering tripped over the missing
   sonification.

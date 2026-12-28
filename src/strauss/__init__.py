@@ -43,6 +43,10 @@ def hear():
     fig = _get_current_figure()
     fig.hear()
 
+def set_caption(caption, voice=None):
+    """Set the current figure's spoken caption, see :meth:`AudioFigure.set_caption`."""
+    _get_current_figure().set_caption(caption, voice)
+
 def add_ticks(increment=None, duration=0.04, level=0.25):
     """Add ticks to the current figure, see :meth:`AudioFigure.add_ticks`."""
     fig = _get_current_figure()

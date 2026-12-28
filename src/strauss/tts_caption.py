@@ -32,6 +32,7 @@ import importlib.util
 import os
 import pooch
 import re
+import tempfile
 import warnings
 
 # ordered by preference
@@ -96,6 +97,11 @@ _kokoro_pipelines = {}
 
 # likewise the kokoro-onnx model, which serves every language
 _kokoro_onnx_model = None
+
+# the latest captions read out, so that mixing doesn't generate them again (see
+# caption_audio)
+_caption_cache = {}
+_max_cached_captions = 32
 
 class TTSIsNotSupported(Exception):
     pass
@@ -231,6 +237,45 @@ def _write_kokoro_audio(chunks, caption_path):
         audio = sosfiltfilt(sos, audio, padlen=min(audio.size-1, 12000))
     audio = np.clip(audio, -1., 1.)
     wavfile.write(caption_path, 24000, (audio * 32767).astype(np.int16))
+
+def caption_audio(caption, samprate, voice=None):
+    """Generate spoken caption, as an array of audio.
+
+    The latest captions are kept in memory, so requesting again with
+    the same voice, engine and sample rate doesn't re-do the
+    text-to-speech.
+
+    Args:
+      caption (:obj:`str`): text to be spoken
+      samprate (:obj:`int`): samples per second
+      voice (`optional`): the voice, as for the `model` of
+        :func:`render_caption`. :obj:`None` uses the current engine's
+        default
+
+    Returns:
+      audio (:obj:`numpy.ndarray`): mono audio, its loudest peak at 1.
+        Shared with later calls, so is read-only
+    """
+    if voice is None:
+        voice = default_tts_voice
+    # pyttsx3 voicea specified as dicta, so can't be keys themselves
+    key = (caption, repr(voice), ttsMode, samprate)
+    if key not in _caption_cache:
+        # use a temporary directory to ensure caption file cleanup
+        with tempfile.TemporaryDirectory() as cdir:
+            cpath = os.path.join(cdir, 'caption.wav')
+            render_caption(caption, samprate, voice, cpath)
+            _, audio = wavfile.read(cpath)
+        audio = np.array(audio, dtype=float)
+        peak = np.abs(audio).max(initial=0)
+        if peak > 0:
+            audio /= peak
+        audio.flags.writeable = False
+        while len(_caption_cache) >= _max_cached_captions:
+            # drop the oldest
+            del _caption_cache[next(iter(_caption_cache))]
+        _caption_cache[key] = audio
+    return _caption_cache[key]
 
 def render_caption(caption, samprate, model, caption_path):
     '''The render_caption function generates an audio caption from text input

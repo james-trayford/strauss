@@ -56,12 +56,16 @@ def _video_codecs(audio_codec='aac'):
 
 
 def stream_video(fig, draw, duration, fps, dpi, write_audio, fname,
-                  ffmpeg_output=False, audio_codec='aac'):
+                  ffmpeg_output=False, audio_codec='aac', lead=0.):
     """Write a video of `draw(t)` over `duration` seconds, with the audio
     `write_audio(path)` saves.
 
-    Frames go straight down a pipe to ffmpeg as raw pixels, with the
-    audio muxed in the same pass, so nothing is written in between.
+    Where the figure opens with a caption, `lead` is the length in
+    seconds needed to hold the first frame before content starts, so the
+    animation syncs with the sonification.
+
+    Frames piped directly to ffmpeg as raw pixels, with audio combined
+    in the same pass, avoiding intermediate writes.
     """
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     canvas = FigureCanvasAgg(fig)
@@ -71,7 +75,7 @@ def stream_video(fig, draw, duration, fps, dpi, write_audio, fname,
     # each is read from where the last left off
     canvas.draw()
     height, width = np.asarray(canvas.buffer_rgba()).shape[:2]
-    n_frames = int(round(duration*fps))
+    n_frames = int(round((lead + duration)*fps))
     with tempfile.TemporaryDirectory() as tmp:
         audio = Path(tmp, 'audio.wav')
         write_audio(str(audio))
@@ -87,7 +91,7 @@ def stream_video(fig, draw, duration, fps, dpi, write_audio, fname,
         proc = sp.Popen(command, stdin=sp.PIPE)
         try:
             for i in range(n_frames):
-                draw(i/fps)
+                draw(max(i/fps - lead, 0.))
                 canvas.draw()
                 proc.stdin.write(np.asarray(canvas.buffer_rgba()).tobytes())
         finally:
@@ -1005,17 +1009,25 @@ def fit_panels(spec, max_panels, plot, name=None):
 
 def animate_mapping(soni, fname=None, fps=30, dpi=100, highlight=0.5,
                     preview_fps=10, max_panels=6, ffmpeg_output=False,
-                    waveform=True, audio_codec='aac', **kwargs):
+                    waveform=True, audio_codec='aac', write_audio=None,
+                    duration=None, lead=0., **kwargs):
     """Draw :meth:`strauss.sonification.Sonification.animate_mapping`
     for the sonification `soni`, which documents the arguments.
+
+    The video has the sonification audio, unless given another
+    to use, which `write_audio(path)` saves, lasting `duration` seconds
+    after a caption of `lead` seconds.
 
     .. note::
         Provisional: this feature is new, and it may change in a
         future release.
     """
-    if fname is not None and not soni.is_rendered:
-        # the video carries the sonification's audio
-        soni.render()
+    if fname is not None and write_audio is None:
+        # the video carries the sonification's audio, after any caption
+        if not soni.is_rendered:
+            soni.render()
+        write_audio = soni.save_stereo
+        lead = soni.caption_channels['0'].values.size / soni.samprate
 
     # settle the panels before drawing, so the figure is drawn once
     theme = kwargs.get('theme')
@@ -1029,12 +1041,13 @@ def animate_mapping(soni, fname=None, fps=30, dpi=100, highlight=0.5,
                              1./(preview_fps if fname is None else fps))
 
     # run over the audio, ringing out past the score once rendered
-    duration = (soni.out_channels['0'].values.size / soni.samprate
-                if soni.is_rendered else soni.score.length)
+    if duration is None:
+        duration = (soni.out_channels['0'].values.size / soni.samprate
+                    if soni.is_rendered else soni.score.length)
     if fname is None:
         return preview_animation(fig, draw, duration, preview_fps)
-    stream_video(fig, draw, duration, fps, dpi, soni.save_stereo,
-                  fname, ffmpeg_output, audio_codec)
+    stream_video(fig, draw, duration, fps, dpi, write_audio,
+                 fname, ffmpeg_output, audio_codec, lead)
 
 
 def mapping_animation(info, highlight, window=1./30):
@@ -1122,7 +1135,7 @@ def draw_mapping(soni, fig, spec, panel_size, group_gap, min_tick_points,
 
     The figure's layout is left to run afterwards - draw the root
     figure, set its layout engine to `'none'`, then call
-    :func:`finish_mapping` on the returned info. Tchecked plottinghe panels stretch
+    :func:`finish_mapping` on the returned info. The panels extend
     over `spare` inches.
     """
     sources = soni.sources
@@ -1531,15 +1544,16 @@ def _draw_columns(columns, specs, panel_size, title, group_gap,
 def animate_columns(columns, duration, write_audio, fname=None, fps=30,
                     dpi=100, highlight=0.5, preview_fps=10, max_panels=6,
                     ffmpeg_output=False, waveform=True, audio_codec='aac',
-                    **kwargs):
+                    lead=0., **kwargs):
     """Animate the mapping plots of several sonifications side by side.
 
     The figure of :func:`plot_columns`, with a playhead run across
     every column over `duration` seconds, as :func:`animate_mapping`
-    runs one. `write_audio(path)` saves the audio for the video, and
-    `max_panels` applies to each column. The other arguments are as
-    for :meth:`strauss.sonification.Sonification.animate_mapping`,
-    with `kwargs` passed to :func:`plot_columns`.
+    runs one. `write_audio(path)` saves the audio for the video, which
+    opens with a caption of `lead` seconds, and `max_panels` applies
+    to each column. The other arguments are as for 
+    :meth:`strauss.sonification.Sonification.animate_mapping`, with
+    `kwargs` passed to :func:`plot_columns`.
     """
     theme = kwargs.get('theme')
     specs = {}
@@ -1560,4 +1574,4 @@ def animate_columns(columns, duration, write_audio, fname=None, fps=30,
     if fname is None:
         return preview_animation(fig, draw, duration, preview_fps)
     stream_video(fig, draw, duration, fps, dpi, write_audio, fname,
-                 ffmpeg_output, audio_codec)
+                 ffmpeg_output, audio_codec, lead)

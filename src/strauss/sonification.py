@@ -24,7 +24,7 @@ from .utilities import const_or_evo, nested_dict_idx_reassign, apply_fades, resc
 from .utilities import ring_out_length, tick_positions, tick_audio, check_tick_settings
 from .utilities import write_audio, ffmpeg_layout, parse_level, peak_to_int32, play_audio, mixdown_stereo
 from . import plotting
-from .tts_caption import render_caption
+from .tts_caption import caption_audio
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -34,10 +34,8 @@ import subprocess as sp
 import wavio as wav
 import IPython.display as ipd
 from IPython.display import display
-from scipy.io import wavfile
 from scipy.interpolate import interp1d
 import warnings
-import tempfile
 from pathlib import Path
 import ffmpeg
 try:
@@ -120,8 +118,12 @@ class Sonification:
         # ticks marking steps of the time data (see add_ticks)
         self.ticks = None
         
-        # caption
+        # caption, and its audio once spoken (see caption_channels)
         self.caption = caption
+        self._caption_channels = None
+
+        # has this sonification been rendered?
+        self._rendered = False
         
         # sonification owns an instance of the Score
         self.score = score
@@ -290,8 +292,7 @@ class Sonification:
     @property
     def is_rendered(self):
         """:obj:`bool`: whether :meth:`render` has been run yet"""
-        # the caption streams are set up at the end of rendering
-        return hasattr(self, 'caption_channels')
+        return self._rendered
 
     def render(self, downsamp=1, progress=True):
         """Render the sonification.
@@ -419,31 +420,39 @@ class Sonification:
         if Nbuff > Nsamp:
             self._trim_ring_out(Nsamp)
 
-        # produce mono audio of caption, if one is provided
+        # any caption is generated when first needed (see caption_channels)
+        self._caption_channels = None
+        self._rendered = True
+
+    @property
+    def caption_channels(self):
+        """:obj:`dict`: the spoken caption's :obj:`Stream` for each channel,
+        empty if there is no caption.
+
+        Spoken when first needed, rather than on :meth:`render`, as an
+        :class:`~strauss.audio_figure.AudioFigure` can use its own
+        caption instead.
+        """
+        key = (self.caption, repr(self.ttsmodel))
+        if self._caption_channels is not None and self._caption_channels[0] == key:
+            return self._caption_channels[1]
+        streams = {}
         if str(self.caption or '').strip():
-            # use a temporary directory to ensure caption file cleanup
-            with tempfile.TemporaryDirectory() as cdir:
-                cpath = Path(cdir, 'caption.wav')
-                render_caption(self.caption, self.samprate,
-                               self.ttsmodel, str(cpath))
-                rate_in, wavobj = wavfile.read(cpath)
-                wavobj = np.array(wavobj)
-            # Set up the Stream objects for TTS
-            self.caption_channels = {}
-            caption_norm = wavobj.max()
-            for c in range(Nchan):
-                self.caption_channels[str(c)] = Stream(wavobj.shape[0], self.samprate, ltype='samples')
-                
+            speech = caption_audio(self.caption, self.samprate, self.ttsmodel)
+            caption_norm = speech.max() or 1.
+            for c in range(self.channels.Nmics):
+                streams[str(c)] = Stream(speech.shape[0], self.samprate, ltype='samples')
+
                 # place caption straight ahead spatially
                 panenv = self.channels.mics[c].antenna(0, 0.5*np.pi)
-                
-                cnorm = abs(self.out_channels[str(c)].values).max()/caption_norm
-                self.caption_channels[str(c)].values += (wavobj*cnorm*panenv)
-        else:
-            self.caption_channels = {}
-            for c in range(Nchan):
-                self.caption_channels[str(c)] = Stream(0, self.samprate) 
 
+                cnorm = abs(self.out_channels[str(c)].values).max()/caption_norm
+                streams[str(c)].values += (speech*cnorm*panenv)
+        else:
+            for c in range(self.channels.Nmics):
+                streams[str(c)] = Stream(0, self.samprate)
+        self._caption_channels = (key, streams)
+        return streams
 
     def _trim_ring_out(self, Nsamp, threshold=-60):
         """ Truncate the period where the audio dies away
@@ -1315,8 +1324,8 @@ class Sonification:
             )
             
             # combine caption + sonification streams at display time
-            channel_values = np.concatenate([self.out_channels[str(c)].values,
-                                self.caption_channels[str(c)].values])   
+            channel_values = np.concatenate([self.caption_channels[str(c)].values,
+                                             self.out_channels[str(c)].values])
             
             channels.append(channel_values)
 
@@ -1325,7 +1334,8 @@ class Sonification:
         wav.write(fname,
                   np.column_stack(channels),
                   self.samprate, 
-                  scale = (-vmax,vmax),
+                  # one scale for all, as wavio reads a tuple as one per channel
+                  scale = vmax or 1.,
                   sampwidth=3)
 
         print("Saved.")
@@ -1529,11 +1539,12 @@ class Sonification:
         """
         channels = []
         for c in range(len(self.out_channels)):
-            channels.append(np.concatenate(
-                int(embed_caption)*[self.caption_channels[str(c)].values,] +
-                [apply_fades(self.out_channels[str(c)].values,
-                             self.out_channels['0'].samprate,
-                             fdur=self.declick_time)]))
+            # a caption is only spoken if it is requested
+            parts = [self.caption_channels[str(c)].values] if embed_caption else []
+            parts.append(apply_fades(self.out_channels[str(c)].values,
+                                     self.out_channels['0'].samprate,
+                                     fdur=self.declick_time))
+            channels.append(np.concatenate(parts))
         chans = np.column_stack(channels).astype(float)
 
         # highest peak across channels
