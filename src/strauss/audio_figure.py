@@ -93,8 +93,11 @@ _time_scalings = ('shared', 'fit')
 
 _exclude_keys = ['name', 'level']
 
-# seconds of silence between a figure's caption, and its content
+# seconds of silence between a figure's captions, and its content
 _caption_pause = 0.5
+
+# where a figure's captions can go, before or after its content
+_caption_positions = ('pre', 'post')
 
 
 class _Overlap:
@@ -292,10 +295,9 @@ class AudioFigure:
         # tick specification from add_ticks
         self.ticks = None
 
-        # caption set via set_caption, where None uses any sonification-level
-        # captions
-        self.caption = None
-        self.caption_voice = None
+        # text and voice of the captions set via set_caption, where a 'pre'
+        # text of None uses any sonification-level captions
+        self.captions = {position: (None, None) for position in _caption_positions}
 
         # Store any prescribed styles
         self.styles = {}
@@ -1158,8 +1160,8 @@ class AudioFigure:
         :meth:`strauss.sonification.Sonification.animate_mapping` does
         for one. The video's audio is the `AudioFigure`'s master mix,
         as saved by :meth:`save`, whichever sonifications are shown. The
-        playhead waits at the start while any caption is spoken.
-        Renders the figure first if needed.
+        playhead waits at the start or end while any caption there is
+        spoken. Renders the figure first if needed.
 
         Args:
           name (`optional`, :obj:`str` or :obj:`list`): name(s) of the
@@ -1185,9 +1187,10 @@ class AudioFigure:
         # run over the mix, ringing out past the duration once rendered
         duration = (self.master_audio.shape[0] / self.samprate
                     if self.is_rendered else self.length)
-        # a preview is silent, so has no caption to wait for
-        lead = (0. if fname is None
-                else self._caption_audio().shape[0] / self.samprate)
+        # a preview is silent, so has no captions to wait for
+        lead, tail = (0. if fname is None
+                      else self._caption_audio(position).shape[0] / self.samprate
+                      for position in _caption_positions)
         if len(columns) == 1:
             (name, soni), = columns.items()
             kwargs.setdefault('title', name)
@@ -1196,11 +1199,11 @@ class AudioFigure:
                                             ffmpeg_output, waveform, audio_codec,
                                             write_audio=self.save,
                                             duration=duration, lead=lead,
-                                            **kwargs)
+                                            tail=tail, **kwargs)
         return plotting.animate_columns(columns, duration, self.save, fname,
                                         fps, dpi, highlight, preview_fps,
                                         max_panels, ffmpeg_output, waveform,
-                                        audio_codec, lead, **kwargs)
+                                        audio_codec, lead, tail, **kwargs)
 
     def list_tables(self):
         """Print the tables available from this figure.
@@ -1310,44 +1313,56 @@ class AudioFigure:
         
         return name
         
-    def set_caption(self, caption, voice=None):
-        """ Set the figure's caption, spoken before its audio
+    def set_caption(self, caption, voice=None, position='pre'):
+        """ Set a caption for the figure, spoken before or after its audio
 
         .. note::
             Provisional: this feature is new, and it may change in a
             future release.
 
         The caption is spoken using text-to-speech (see
-        :obj:`strauss.tts_caption`), followed by a short pause and then
-        the figure's mix. It is included by :meth:`save`, :meth:`hear`,
+        :obj:`strauss.tts_caption`), with a short pause between it and
+        the figure content. It is included by :meth:`save`, :meth:`hear`,
         :meth:`notebook_display` and the videos of
-        :meth:`animate_mapping`. Calling this again replaces it.
+        :meth:`animate_mapping`. A figure can have a caption both before
+        and after. Calling this again replaces the one at that `position`.
 
-        Where this isn't set, the captions of the figure's
+        Where none is set to go before, the captions of the figure's
         sonifications (if any) are spoken instead, one after another in
         the order they were added (see :ref:`captioning individual
         sonifications <sonification-captions>`). Setting a caption
-        overrides these, with a warning.
+        there overrides these, with a warning.
 
         Args:
           caption (:obj:`str`): the text to speak. :obj:`''` gives no
             caption, whether or not the sonifications have their own,
-            and :obj:`None` returns to using theirs (see
-            :ref:`captioning individual sonifications
-            <sonification-captions>`)
+            and :obj:`None` returns to using constituents' captions
+            (see :ref:`captioning individual sonifications
+            <sonification-captions>`) for any available in the case
+            of a pre-caption, otherwise the caption is skipped.
           voice (`optional`): the text-to-speech voice, in the form the
             current engine expects (see
             :func:`strauss.tts_caption.getVoices`). Defaults to any
             set for the sonifications' captions if using those
-            (their `ttsmodel`), or otherwise the engine's default
+            (their `ttsmodel`), or otherwise the engine's default. A
+            caption after the audio defaults to the voice of that before
+          position (`optional`, :obj:`str`): :obj:`'pre'` to speak it
+            before the figure's audio, or :obj:`'post'` for after
+
+        Raises:
+          TypeError: if the caption is not a string or :obj:`None`
+          ValueError: if the position is not recognised
         """
+        if position not in _caption_positions:
+            raise ValueError(f"Caption position '{position}' is not recognised, "
+                             f"choose from {list(_caption_positions)}.")
         if caption is not None and not isinstance(caption, str):
             raise TypeError("caption must be a string, or None (to use the "
                             f"sonifications' captions), not {type(caption).__name__}.")
         # spoken on output, so there's no need to re-render or remix
-        self.caption = caption
-        self.caption_voice = voice
-        self._check_overridden_captions(self.sonifications)
+        self.captions[position] = (caption, voice)
+        if position == 'pre':
+            self._check_overridden_captions(self.sonifications)
 
     def _check_overridden_captions(self, names):
         """ Warn if the figure's caption overrides those of sonifications
@@ -1357,7 +1372,7 @@ class AudioFigure:
         Args:
           names (:obj:`iterable`): the sonifications to check
         """
-        if not (self.caption or '').strip():
+        if not (self.captions['pre'][0] or '').strip():
             return
         unused = [name for name in names
                   if str(self.sonifications[name].caption or '').strip()]
@@ -1366,15 +1381,28 @@ class AudioFigure:
                           f"sonifications: {unused}. Use set_caption(None) to "
                           "revert to using them.", stacklevel=3)
 
-    def _resolve_caption(self):
+    def _resolve_caption(self, position='pre'):
         """ The caption to read out: set or concatenated from sonifications
+
+        Args:
+          position (:obj:`str`): `'pre'` or `'post'`, the latter only
+            having a caption if set
 
         Returns:
           :obj:`tuple`: `(text, voice)`, with the text empty for no
           caption, and :obj:`None` for the engine's default voice
         """
-        if self.caption is not None:
-            return self.caption.strip(), self.caption_voice
+        caption, voice = self.captions[position]
+        if position == 'post':
+            caption = (caption or '').strip()
+            if caption and voice is None:
+                with warnings.catch_warnings():
+                    # any clash of voices is warned of for the first caption
+                    warnings.simplefilter('ignore')
+                    _, voice = self._resolve_caption('pre')
+            return caption, voice
+        if caption is not None:
+            return caption.strip(), voice
 
         captioned = [soni for soni in self.sonifications.values()
                      if str(soni.caption or '').strip()]
@@ -1386,7 +1414,6 @@ class AudioFigure:
                 line += '.'
             lines.append(line)
 
-        voice = self.caption_voice
         if voice is None:
             voices = [soni.ttsmodel for soni in captioned
                       if soni.ttsmodel is not None]
@@ -1399,15 +1426,18 @@ class AudioFigure:
                                   stacklevel=3)
         return '\n'.join(lines), voice
 
-    def _caption_audio(self):
-        """ Make the caption audio, with the pause following it
+    def _caption_audio(self, position='pre'):
+        """ Make a caption's audio, with the pause between it and the content
+
+        Args:
+          position (:obj:`str`): `'pre'` or `'post'`
 
         Returns:
           audio (:obj:`ndarray`): (samples, channels), peaking at 1, and
             of no samples without a caption
         """
         nchan = self.channels.Nmics
-        text, voice = self._resolve_caption()
+        text, voice = self._resolve_caption(position)
         if not text:
             return np.zeros((0, nchan))
         speech = caption_audio(text, self.samprate, voice)
@@ -1418,20 +1448,22 @@ class AudioFigure:
         peak = np.abs(audio).max(initial=0)
         if peak > 0:
             audio /= peak
-        return np.pad(audio, ((0, int(_caption_pause*self.samprate)), (0, 0)))
+        pause = int(_caption_pause*self.samprate)
+        return np.pad(audio, ((0, pause) if position == 'pre' else (pause, 0), (0, 0)))
 
     def _output_audio(self, embed_caption=True):
-        """ The total audio to output: any caption, then the content
+        """ The total audio to output, including content and any captions
 
         Kept apart from `master_audio`, so that times in the mix (e.g. of
         ticks) are from the start of the play range.
         """
         if not embed_caption:
             return self.master_audio
-        speech = self._caption_audio()
-        if not speech.shape[0]:
+        pre, post = (self._caption_audio(position) for position in _caption_positions)
+        if not (pre.shape[0] or post.shape[0]):
             return self.master_audio
-        return np.concatenate([peak_to_int32(speech), self.master_audio])
+        return np.concatenate([peak_to_int32(pre), self.master_audio,
+                               peak_to_int32(post)])
 
     def add_ticks(self, increment=None, duration=0.04, level=0.25):
         """ Add ticks marking regular steps of the play range
@@ -1937,7 +1969,7 @@ class AudioFigure:
     def hear(self):
         """ Play the mixed audio figure directly to the sound device
 
-        For playback outside a notebook, with any caption. Renders first
+        For playback outside a notebook, with any captions. Renders first
         if the figure has not been rendered already, then streams the mix
         to the default sound output (speakers, headphones, etc.) via
         ``sounddevice``, with every channel where the device has
@@ -1963,8 +1995,8 @@ class AudioFigure:
             largest volume peak, from 0-1, or an attenuation below the
             maximum volume, specified as a string in decibels, e.g. 
             :obj:`'-6 dB'`
-          embed_caption (:obj:`bool`) Whether to include the caption,
-            if there is one (see :meth:`set_caption`)
+          embed_caption (:obj:`bool`) Whether to include any captions,
+            before or after (see :meth:`set_caption`)
         """
         # combine and write out file
         if not self.is_rendered:

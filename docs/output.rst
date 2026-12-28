@@ -109,13 +109,19 @@ Captions (provisional)
 .. versionchanged:: 1.5
    Captions belong to the audio figure, and can use the ``kokoro`` TTS engines.
 
-A *caption* is a phrase spoken using text-to-speech at the start of the audio, used to provide helpful context for understanding the sonification. A caption describes the whole audio figure, and is set using ``set_caption``:
+A *caption* is a phrase spoken using text-to-speech before (or after) the audio, used to provide helpful context for understanding the sonification. A caption describes the whole audio figure, and is set using ``set_caption``:
 
 .. code-block:: python
 
    fig.set_caption('The brightness of a pulsating star over ten days.')
 
-or ``strauss.set_caption`` for the active figure. Setting the caption again replaces the caption, and a ``voice`` can be chosen (see :doc:`start`). The sonifications play after the caption. Captions are included by ``save``, ``hear`` and ``notebook_display``, and in videos made by ``animate_mapping``, where the playhead waits for the caption to finish. Use ``fig.save('mix.wav', embed_caption=False)`` to leave it out of a file.
+or ``strauss.set_caption`` for the active figure. By default, the captions play before the content. Use ``position='post'`` for a caption that is heard afterwards, for example to summarise what was heard. A figure can have both:
+
+.. code-block:: python
+
+   fig.set_caption('The star pulsed five times.', position='post')
+
+Setting a caption again replaces the one at that position, and a ``voice`` can be chosen (see :doc:`start`), with the later caption using the same voice as the first by default. Captions are included by ``save``, ``hear`` and ``notebook_display``, and in videos made by ``animate_mapping``, where the playhead waits for each caption to finish. Use ``fig.save('mix.wav', embed_caption=False)`` to leave them out of a file.
 
 .. _sonification-captions:
 
@@ -125,7 +131,7 @@ Individual sonifications can also be given a ``caption``:
 
    strauss.sonify(x, y, caption='The brightness of a pulsating star over ten days.')
 
-These are only used if the figure has no caption of its own, when they are spoken one after another, in the order the sonifications were added. ``fig.set_caption('')`` corresponds to no caption, and can be used to remove an existing one, while ``fig.set_caption(None)`` can be invoked to revert to using sonification-level captions if any have been set. A warning is given when the figure's caption overrides any set for particular sonifications.
+These are only used if the figure has no ``'pre'`` caption of its own, when they are spoken before the sonifications, one after another, in the order the sonifications were added. ``fig.set_caption('')`` corresponds to no caption, and can be used to remove an existing one, while ``fig.set_caption(None)`` can be invoked to revert to using sonification-level captions if any have been set. A warning is given when the figure's caption overrides any set for constituent sonifications.
 
 The text-to-speech engines used are described in :doc:`aliases`, with captioning needing one to be installed.
 

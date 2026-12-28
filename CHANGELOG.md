@@ -139,10 +139,11 @@ including before `2.0.0`.
   triggered towards the end can sound out. `0` is a hard stop at the requested
   duration, as before. Also `Sonification(ring_out=...)` for individual sonifications, off
   (`0`) by default.
-- *(provisional)* `AudioFigure.set_caption(caption, voice=None)` and top-level
-  `strauss.set_caption`, adding a spoken caption before sonifications are heard. Captions
-  are included by `save` (unless `embed_caption=False`), `hear`, `notebook_display` and `animate_mapping` videos. In videos, the playhead waits for caption to finish. Without a
-  caption, any captions of the figure's sonifications are spoken in the order added
+- *(provisional)* `AudioFigure.set_caption(caption, voice=None, position='pre')` and top-level
+  `strauss.set_caption`, adding a spoken caption before sonifications are heard, after them
+  (`position='post'`), or one of each. Captions
+  are included by `save` (unless `embed_caption=False`), `hear`, `notebook_display` and `animate_mapping` videos. In videos, the playhead waits for each caption to finish. Without a
+  `'pre'` caption, any captions of the figure's sonifications are spoken in the order added
   (previously these were dropped). A warning is given if the figure's caption overrides
   any of these.
 - *(provisional)* `AudioFigure.add_ticks(increment=None, duration=0.04, level=0.25)` and top-level

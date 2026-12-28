@@ -56,13 +56,14 @@ def _video_codecs(audio_codec='aac'):
 
 
 def stream_video(fig, draw, duration, fps, dpi, write_audio, fname,
-                  ffmpeg_output=False, audio_codec='aac', lead=0.):
+                  ffmpeg_output=False, audio_codec='aac', lead=0., tail=0.):
     """Write a video of `draw(t)` over `duration` seconds, with the audio
     `write_audio(path)` saves.
 
     Where the figure opens with a caption, `lead` is the length in
     seconds needed to hold the first frame before content starts, so the
-    animation syncs with the sonification.
+    animation syncs with the sonification. Likewise, `tail` holds the
+    last frame for any caption that follows.
 
     Frames piped directly to ffmpeg as raw pixels, with audio combined
     in the same pass, avoiding intermediate writes.
@@ -75,7 +76,7 @@ def stream_video(fig, draw, duration, fps, dpi, write_audio, fname,
     # each is read from where the last left off
     canvas.draw()
     height, width = np.asarray(canvas.buffer_rgba()).shape[:2]
-    n_frames = int(round((lead + duration)*fps))
+    n_frames = int(round((lead + duration + tail)*fps))
     with tempfile.TemporaryDirectory() as tmp:
         audio = Path(tmp, 'audio.wav')
         write_audio(str(audio))
@@ -91,7 +92,7 @@ def stream_video(fig, draw, duration, fps, dpi, write_audio, fname,
         proc = sp.Popen(command, stdin=sp.PIPE)
         try:
             for i in range(n_frames):
-                draw(max(i/fps - lead, 0.))
+                draw(min(max(i/fps - lead, 0.), duration))
                 canvas.draw()
                 proc.stdin.write(np.asarray(canvas.buffer_rgba()).tobytes())
         finally:
@@ -1010,13 +1011,13 @@ def fit_panels(spec, max_panels, plot, name=None):
 def animate_mapping(soni, fname=None, fps=30, dpi=100, highlight=0.5,
                     preview_fps=10, max_panels=6, ffmpeg_output=False,
                     waveform=True, audio_codec='aac', write_audio=None,
-                    duration=None, lead=0., **kwargs):
+                    duration=None, lead=0., tail=0., **kwargs):
     """Draw :meth:`strauss.sonification.Sonification.animate_mapping`
     for the sonification `soni`, which documents the arguments.
 
     The video has the sonification audio, unless given another
     to use, which `write_audio(path)` saves, lasting `duration` seconds
-    after a caption of `lead` seconds.
+    between captions of `lead` and `tail` seconds.
 
     .. note::
         Provisional: this feature is new, and it may change in a
@@ -1047,7 +1048,7 @@ def animate_mapping(soni, fname=None, fps=30, dpi=100, highlight=0.5,
     if fname is None:
         return preview_animation(fig, draw, duration, preview_fps)
     stream_video(fig, draw, duration, fps, dpi, write_audio,
-                 fname, ffmpeg_output, audio_codec, lead)
+                 fname, ffmpeg_output, audio_codec, lead, tail)
 
 
 def mapping_animation(info, highlight, window=1./30):
@@ -1544,16 +1545,16 @@ def _draw_columns(columns, specs, panel_size, title, group_gap,
 def animate_columns(columns, duration, write_audio, fname=None, fps=30,
                     dpi=100, highlight=0.5, preview_fps=10, max_panels=6,
                     ffmpeg_output=False, waveform=True, audio_codec='aac',
-                    lead=0., **kwargs):
+                    lead=0., tail=0., **kwargs):
     """Animate the mapping plots of several sonifications side by side.
 
     The figure of :func:`plot_columns`, with a playhead run across
     every column over `duration` seconds, as :func:`animate_mapping`
     runs one. `write_audio(path)` saves the audio for the video, which
-    opens with a caption of `lead` seconds, and `max_panels` applies
-    to each column. The other arguments are as for
-    :meth:`strauss.sonification.Sonification.animate_mapping`, with
-    `kwargs` passed to :func:`plot_columns`.
+    opens with a caption of `lead` seconds and closes with one of
+    `tail`, and `max_panels` applies to each column. The other arguments
+    are as for :meth:`strauss.sonification.Sonification.animate_mapping`,
+    with `kwargs` passed to :func:`plot_columns`.
     """
     theme = kwargs.get('theme')
     specs = {}
@@ -1574,4 +1575,4 @@ def animate_columns(columns, duration, write_audio, fname=None, fps=30,
     if fname is None:
         return preview_animation(fig, draw, duration, preview_fps)
     stream_video(fig, draw, duration, fps, dpi, write_audio, fname,
-                 ffmpeg_output, audio_codec, lead)
+                 ffmpeg_output, audio_codec, lead, tail)

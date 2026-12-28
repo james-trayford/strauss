@@ -1,5 +1,5 @@
-"""Captions spoken before a figure's mix: the figure's own, or else those of
-its sonifications. Text-to-speech is faked by a tone, lasting 0.1 s a word."""
+"""Captions spoken before a figure's mix (the figure's own, or else those of
+its sonifications) and after it. Text-to-speech is faked by a tone, lasting 0.1 s a word."""
 import warnings
 
 import numpy as np
@@ -193,8 +193,10 @@ def test_top_level():
     strauss.close()
     strauss.sonify(x, y, duration=1)
     strauss.set_caption('Figure.', voice='v')
+    strauss.set_caption('After.', position='post')
     fig = strauss._get_current_figure()
     assert fig._resolve_caption() == ('Figure.', 'v')
+    assert fig._resolve_caption('post') == ('After.', 'v')
     strauss.close()
 
 
@@ -213,18 +215,72 @@ def test_standalone_sonification(spoken, tmp_path):
     assert soni.caption_channels['0'].values.size == 2*n
 
 
+@pytest.mark.parametrize('pre', [None, 'Before this.'])
+def test_post_caption(pre):
+    fig = make_fig()
+    fig.set_caption(pre)
+    fig.set_caption('After.', position='post')
+    fig.render()
+    out, n = fig._output_audio(), fig.master_audio.shape[0]
+    lead = speech_length(pre) + PAUSE if pre else 0
+    assert out.shape[0] == lead + n + PAUSE + speech_length('After.')
+    np.testing.assert_array_equal(out[lead:lead + n], fig.master_audio)
+    # the pause comes between the content and the caption
+    assert not out[lead + n:lead + n + PAUSE].any()
+    assert np.abs(out[lead + n + PAUSE:]).max() == np.abs(fig.master_audio).max()
+    assert fig._output_audio(embed_caption=False) is fig.master_audio
+
+
+def test_positions_are_independent():
+    fig = make_fig(['One.'])
+    with warnings.catch_warnings():
+        # the sonifications' captions are still spoken before
+        warnings.simplefilter('error')
+        fig.set_caption('After.', position='post')
+    assert fig._resolve_caption('pre')[0] == 'One.'
+    assert fig._resolve_caption('post')[0] == 'After.'
+    fig.set_caption('')
+    assert fig._resolve_caption('pre')[0] == ''
+    assert fig._resolve_caption('post')[0] == 'After.'
+    fig.set_caption(None)
+    for nothing in ('', None):
+        fig.set_caption('After.', position='post')
+        fig.set_caption(nothing, position='post')
+        assert fig._resolve_caption('post')[0] == ''
+        assert fig._resolve_caption('pre')[0] == 'One.'
+    with pytest.raises(ValueError, match='middle'):
+        fig.set_caption('Where?', position='middle')
+
+
+def test_post_voice_follows_pre():
+    fig = make_fig(['One.', 'Two.'])
+    fig.set_caption('After.', position='post')
+    assert fig._resolve_caption('post')[1] is None
+    first, second = fig.sonifications.values()
+    first.ttsmodel, second.ttsmodel = 'a', 'b'
+    assert fig._resolve_caption('post')[1] == 'a'
+    fig.set_caption(None, voice='c')
+    assert fig._resolve_caption('post')[1] == 'c'
+    fig.set_caption('After.', voice='d', position='post')
+    assert fig._resolve_caption('post')[1] == 'd'
+    assert fig._resolve_caption('pre')[1] == 'c'
+
+
 @pytest.mark.parametrize('ncol', [1, 2])
 def test_video_holds_playhead(ncol, monkeypatch):
     from strauss import plotting
     seen = {}
     monkeypatch.setattr(plotting, 'stream_video',
                         lambda fig, draw, duration, fps, dpi, write_audio, fname,
-                        ffmpeg_output, audio_codec, lead: seen.update(
-                            duration=duration, lead=lead, write=write_audio))
+                        ffmpeg_output, audio_codec, lead, tail: seen.update(
+                            duration=duration, lead=lead, tail=tail,
+                            write=write_audio))
     fig = make_fig([None]*ncol)
     fig.set_caption('Figure.')
+    fig.set_caption('And then after.', position='post')
     fig.animate_mapping(fname='unused.mp4', waveform=False)
     assert seen['lead'] == (speech_length('Figure.') + PAUSE) / RATE
+    assert seen['tail'] == (speech_length('And then after.') + PAUSE) / RATE
     assert seen['duration'] == fig.master_audio.shape[0] / RATE
     assert seen['write'] == fig.save
 
