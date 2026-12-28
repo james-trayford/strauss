@@ -27,6 +27,7 @@ import pandas as pd
 from scipy.interpolate import interp1d
 import matplotlib.pyplot as plt
 from scipy import signal as sig
+from . import datetimes
 from .utilities import rescale_values, amplitude_to_db, nan_mute_envelope
 from .stream import filter_freq_lims
 import warnings
@@ -422,6 +423,9 @@ class Source:
         self.raw_mapping = {}
         self.mapping = {}
         self.mapped_samples = {}
+        # timezone of each input given as datetimes (None for none), by name.
+        # Their raw_mapping uses numerical times, see strauss.datetimes
+        self.datetimes = {}
 
         # non-finite value handling, with the mask filled in once the data
         # has been read in and the mapping functions applied
@@ -624,6 +628,30 @@ class Source:
             self.merged = np.asarray(self.merged)[keep]
 
         self.n_sources = int(keep.sum())
+
+    def _read_datetimes(self, key, data):
+        """Convert input data to numbers if it is datetimes, noting so.
+
+        Args:
+          key (:obj:`str`): the mapped quantity
+          data: its input data
+
+        Returns:
+          data: converted if datetimes, otherwise as it was
+        """
+        # labels are names, whatever they look like
+        converted = None if key in categorical else datetimes.convert(data)
+        if converted is None:
+            return data
+        data, self.datetimes[key] = converted
+        return data
+
+    def datetime_input(self, key):
+        """Whether a quantity's input values, as reported, are datetimes.
+
+        Not where a mapping function has made other numbers of them.
+        """
+        return key in self.datetimes and key not in getattr(self, 'map_funcs', {})
 
     def _map_values(self, key):
         """Apply the mapping function to a key, and find its input limits.
@@ -1123,7 +1151,7 @@ class Events(Source):
         """
         for key in self.mapped_quantities:
             if key in datadict:
-                self.raw_mapping[key] = datadict[key]
+                self.raw_mapping[key] = self._read_datetimes(key, datadict[key])
             else:
                 raise KeyError(f"Mapped property {key} not in datadict.")
         self.n_sources = len(self.raw_mapping[self.mapped_quantities[0]])
@@ -1182,6 +1210,11 @@ class Objects(Source):
                         raise ValueError(
                             f"'{key}' cannot evolve - each source sounds one "
                             "thing, so give one label per object.")
+                was_list = type(d) is list
+                d = self._read_datetimes(key, d)
+                if was_list and isinstance(d, np.ndarray):
+                    # still a value per object
+                    d = list(d)
                 if (type(d) is not list) and (np.array(d).ndim <= 1):
                     self.raw_mapping[key] = [d]
                 else:
@@ -1373,7 +1406,7 @@ def set_limits(vallims, mapvals, warn=True):
 
     lims = []
     for l in vallims:
-        if isinstance(l, str):
+        if isinstance(l, str) and ('%' in l or datetimes.convert_one(l) is None):
             if ('%' not in l) and warn:
                 warnings.warn("Specifying percentiles without appending a '%' character "
                               "(e.g. XX%) currently works but is deprecated for more "
@@ -1397,8 +1430,9 @@ def set_limits(vallims, mapvals, warn=True):
             lim = sub + (np.nanpercentile(flat, pc) - sub)*buff
             lims.append(lim)
         else:
-            # numerical values notate absolute limits
-            lims.append(l)
+            # numerical values notate absolute limits, as do datetimes
+            number = datetimes.convert_one(l)
+            lims.append(l if number is None else number)
     return lims
         
 class UnrecognisedProperty(Exception):

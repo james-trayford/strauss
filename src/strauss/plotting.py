@@ -7,10 +7,12 @@ and its animation, and the same across the columns of an
 figure and the sonification share the one drawing.
 """
 from .sources import Events, display_name, map_func_expression, quiet_db, categorical
+from . import datetimes
 from .utilities import is_notebook, MinPixelLocator, EdgePrunedLocator
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.ticker import MaxNLocator, FixedLocator, FuncFormatter
+from matplotlib.dates import AutoDateLocator, ConciseDateFormatter
 import subprocess as sp
 import IPython.display as ipd
 from IPython.display import display
@@ -778,8 +780,59 @@ def _input_label(soni, key, name=None):
       label (:obj:`str`): the axis label
     """
     label = f'{name or display_name(key)} input'
+    if soni.sources.datetime_input(key):
+        tz = soni.sources.datetimes[key]
+        return label if tz is None else f'{label} [{tz}]'
     funcs = getattr(soni.sources, 'map_funcs', {}).get(key)
     return map_func_expression(funcs, var=label) or label
+
+
+class _DateFormatter(ConciseDateFormatter):
+    """Concise datetime tick labels, the first completing its date.
+
+    The rest of the date goes on a second line, rather than in matplotlib's
+    offset text, which collides with the mapping plots' other labels.
+    """
+    def format_ticks(self, values):
+        labels = super().format_ticks(values)
+        lo, hi = sorted(self.axis.get_view_interval())
+        first = next((i for i, v in enumerate(values) if lo <= v <= hi), None)
+        if first is None:
+            return labels
+        when = datetimes.restore(values, self._tz)
+        date = when[first]
+        if labels[first] == f'{date:%Y}':
+            return labels
+        if (when != when.normalize()).any():
+            # times of day, with midnight labelled by its date
+            rest = '%Y' if date == date.normalize() else '%Y-%m-%d'
+        else:
+            # days, with the first of a month labelled by its name
+            rest = '%Y' if date.day == 1 else '%b %Y'
+        labels[first] += f'\n{date:{rest}}'
+        return labels
+
+
+def _ticks(soni, key, extra=0):
+    """The tick locator and formatter for an axis of input data.
+
+    Args:
+      soni (:class:`~strauss.sonification.Sonification`): the sonification
+      key (:obj:`str` or :obj:`None`): the mapped parameter whose input
+        runs along the axis, or :obj:`None` where the axis isn't one's
+      extra (:obj:`int`): ticks to ask for beyond `MIN_TICKS`
+
+    Returns:
+      locator (:obj:`matplotlib.ticker.Locator`): for the major ticks
+      formatter (:obj:`matplotlib.ticker.Formatter` or :obj:`None`): for
+      datetimes, otherwise :obj:`None` to leave the axis' own
+    """
+    if key is None or not soni.sources.datetime_input(key):
+        return MaxNLocator(nbins='auto', steps=TICK_STEPS,
+                           min_n_ticks=MIN_TICKS + extra), None
+    tz = soni.sources.datetimes[key] or 'UTC'
+    locator = AutoDateLocator(tz=tz, minticks=MIN_TICKS + extra, maxticks=7)
+    return locator, _DateFormatter(locator, tz=tz, show_offset=False)
 
 
 def _column(table, name):
@@ -791,11 +844,16 @@ def _column(table, name):
       name (:obj:`str`): the column's name
 
     Returns:
-      values (:obj:`ndarray`): the column, or `None` if there is none
+      values (:obj:`ndarray`): the column, or `None` if there is none.
+      Datetimes are given as numbers (see :mod:`strauss.datetimes`)
     """
     if name not in table.columns.get_level_values(0):
         return None
-    return table[name].to_numpy().ravel()
+    column = table[name]
+    if column.ndim > 1:
+        # under a unit of its own
+        column = column.iloc[:, 0]
+    return datetimes.column_numbers(column)
 
 
 def _is_constant(soni, key, tables, is_events):
@@ -1236,8 +1294,10 @@ def draw_mapping(soni, fig, spec, panel_size, group_gap, min_tick_points,
             ys = heard
             yall = np.concatenate(ys)
             ylabel = name + (f' [{unit}]' if unit else '')
+            ykey = None
         else:
             ylabel = _input_label(soni, key, name)
+            ykey = key
 
         # a pitch panel is limited to the input choosing the chord's
         # notes, so what lies beyond is drawn clipped to its edges
@@ -1278,8 +1338,10 @@ def draw_mapping(soni, fig, spec, panel_size, group_gap, min_tick_points,
             ax.tick_params(axis='both', direction='in')
             ax.ticklabel_format(useOffset=False, style='plain')
             if not by_source:
-                ax.xaxis.set_major_locator(MaxNLocator(
-                    nbins='auto', steps=TICK_STEPS, min_n_ticks=MIN_TICKS))
+                locator, formatter = _ticks(soni, xkey)
+                ax.xaxis.set_major_locator(locator)
+                if formatter is not None:
+                    ax.xaxis.set_major_formatter(formatter)
             if j < len(group) - 1:
                 # panels of a stack share their time axis, so only the
                 # last is labelled along the bottom
@@ -1288,12 +1350,13 @@ def draw_mapping(soni, fig, spec, panel_size, group_gap, min_tick_points,
                 # panels clash, so the top tick of each below
                 # the first would collide with the one above's bottom -
                 # asking for one more, as it may be dropped
-                ax.yaxis.set_major_locator(EdgePrunedLocator(
-                    MaxNLocator(nbins='auto', steps=TICK_STEPS,
-                                min_n_ticks=MIN_TICKS + 1), upper=0.1))
+                locator, formatter = _ticks(soni, ykey, extra=1)
+                ax.yaxis.set_major_locator(EdgePrunedLocator(locator, upper=0.1))
             else:
-                ax.yaxis.set_major_locator(MaxNLocator(
-                    nbins='auto', steps=TICK_STEPS, min_n_ticks=MIN_TICKS))
+                locator, formatter = _ticks(soni, ykey)
+                ax.yaxis.set_major_locator(locator)
+            if formatter is not None:
+                ax.yaxis.set_major_formatter(formatter)
 
             if limits is not None:
                 ax.set_ylim(*limits)

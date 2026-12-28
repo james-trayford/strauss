@@ -166,6 +166,14 @@ including before `2.0.0`.
 - *(provisional)* Figure mapping plots share an x axis spanning all sonifications, with the play range
   highlighted (what is outside it is faded). Animations run on through the ring-out, the
   playhead stopping at the end of the play range.
+- Datetimes added as a valid input, with `datetime`, `numpy` or `pandas` datetimes, or
+  strings formatted as such (a full date, e.g. `'2024-03-01 12:30'`), for any parameter but
+  `call`. These are converted to numbers of days (matplotlib's date numbers) to be sonified,
+  and reported as datetimes in plot axes, `get_play_range`, `get_tick_times` and 
+  `print_timeline`. `set_play_range` and `add_ticks` take datetimes (or strings of them), 
+  and `add_ticks` a `timedelta` step. Strings of numbers (e.g. `'2024'`) stay numbers, and 
+  ambiguous dates (`'03/04/2024'`) are read day first, with a warning.
+  New `strauss.datetimes` module.
 - *(provisional)* `AudioFigure.print_timeline(width=80)` (and top-level `strauss.print_timeline`) prints
   a text block diagram of the timeline: a row per sonification, filled from its first time
   to its last, `█` inside the play range and `░` outside it, with the play range

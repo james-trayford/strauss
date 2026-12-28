@@ -18,6 +18,7 @@ from pathlib import Path
 import subprocess as sp
 import tempfile
 import warnings
+from . import datetimes
 from matplotlib.ticker import Locator, MaxNLocator
 
 INTMAX32 = pow(2, 31) - 1
@@ -1072,7 +1073,7 @@ def ring_out_length(audio, start, threshold=-60):
     return int(loud[-1] + 1) if loud.size else 0
 
 
-def tick_positions(lo, hi, increment=None):
+def tick_positions(lo, hi, increment=None, tz=False):
     """ Where ticks fall along a time axis, as for a plot's axis
 
     Args:
@@ -1082,6 +1083,9 @@ def tick_positions(lo, hi, increment=None):
         `set_xticks`) the tick positions themselves. Chosen
         automatically, as matplotlib chooses an axis' ticks, where not
         given.
+      tz (`optional`): timezone of a range of datetimes (see
+        :mod:`strauss.datetimes`), :obj:`None` for those without one,
+        or :obj:`False` for a range of numbers
 
     Returns:
       values (:obj:`ndarray`): ticks within [`lo`, `hi`], ascending
@@ -1089,6 +1093,8 @@ def tick_positions(lo, hi, increment=None):
     tol = 1e-9 * (hi - lo)
     if np.ndim(increment) > 0:
         values = np.unique(np.asarray(increment, dtype=float).ravel())
+    elif tz is not False:
+        values = datetimes.tick_dates(lo, hi, increment, tz)
     elif increment is None:
         values = MaxNLocator(nbins=8, steps=[1, 2, 2.5, 5, 10]).tick_values(lo, hi)
     else:
@@ -1101,14 +1107,20 @@ def tick_positions(lo, hi, increment=None):
     return values + 0.
 
 
-def check_tick_settings(increment, duration):
+def check_tick_settings(increment, duration, tz=False):
     """ Validate :func:`tick_positions` settings, returning `increment`
+
+    Datetimes and durations are converted to numbers, with datetimes having
+    no timezone taken to be in `tz`, if any.
 
     Raises:
       ValueError: for a non-positive step or duration, or non-finite
         tick positions
     """
+    increment = datetimes.to_days(increment)
     if np.ndim(increment) > 0:
+        if datetimes.convert(increment) is not None:
+            increment = [datetimes.convert_one(i, tz or None) for i in increment]
         increment = np.unique(np.asarray(increment, dtype=float).ravel())
         if not np.all(np.isfinite(increment)):
             raise ValueError("Tick positions must be finite.")

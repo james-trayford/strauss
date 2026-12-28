@@ -21,6 +21,7 @@ from .sources import (Events, Objects, spatial_angles, display_name, map_func_ex
                       param_converters, param_lim_dict)
 from .utilities import decimals_for_range
 from .utilities import const_or_evo, nested_dict_idx_reassign, apply_fades, rescale_values, NoSoundDevice, is_notebook
+from . import datetimes
 from .utilities import ring_out_length, tick_positions, tick_audio, check_tick_settings
 from .utilities import write_audio, ffmpeg_layout, parse_level, peak_to_int32, play_audio, mixdown_stereo
 from . import plotting
@@ -787,11 +788,13 @@ class Sonification:
 
         Given after any mapping function, as the values actually mapped
         (for time, the units it is placed in, e.g. on an
-        :class:`AudioFigure`'s play range).
+        :class:`AudioFigure`'s play range). Datetimes are given as such.
         """
         values = np.asarray(values)
         if key in getattr(self.sources, 'map_funcs', {}):
             values = np.asarray(self.sources._apply_map_funcs(key, values.astype(float)))
+        if self.sources.datetime_input(key):
+            values = datetimes.restore(values, self.sources.datetimes[key])
         return values
 
     def _with_unheard(self, table, include_input, names=None):
@@ -1218,7 +1221,8 @@ class Sonification:
             ticks, in units of the time-mapped input data :obj:`'time'`
             (or :obj:`'time_evo'`), after any mapping function, or the
             tick positions themselves, with those outside the time range
-            dropped. Chosen automatically if unspecified
+            dropped. For datetimes, a :obj:`datetime.timedelta` or number
+            of days, or datetimes. Chosen automatically if unspecified
           duration (`optional`, :obj:`float`): length of each tick in
             seconds
           level (`optional`, :obj:`float` or :obj:`str`): tick volume
@@ -1235,9 +1239,16 @@ class Sonification:
             warnings.warn("'tick_vol' is deprecated, use 'level'.",
                           DeprecationWarning, stacklevel=2)
             level = tick_vol
-        increment = check_tick_settings(increment, duration)
+        increment = check_tick_settings(increment, duration, self._time_zone())
         self.ticks = {'increment': increment, 'duration': duration,
                       'level': level, 'muted': False}
+
+    def _time_zone(self):
+        """ The timezone of time data given as datetimes, :obj:`None` for
+        those without one, or :obj:`False` where not datetimes """
+        key = next((k for k in ('time', 'time_evo')
+                    if self.sources.datetime_input(k)), None)
+        return False if key is None else self.sources.datetimes[key]
 
     def mute_ticks(self, mute=True):
         """ Mute (or unmute) the ticks, keeping their settings
@@ -1258,8 +1269,8 @@ class Sonification:
 
         Returns:
           :obj:`tuple`: `(values, times)`, the :obj:`ndarray` of each
-          tick in the input time units, and in seconds of the audio
-          (after any caption)
+          tick in the input time units (a :obj:`pandas.DatetimeIndex`
+          for datetimes), and in seconds of the audio (after any caption)
 
         Raises:
           ValueError: if there are no ticks, no time mapping to place
@@ -1276,7 +1287,7 @@ class Sonification:
                              "mapping can have ticks.")
         lo, hi = sorted(lims[k])
         inc = self.ticks['increment']
-        values = tick_positions(lo, hi, inc)
+        values = tick_positions(lo, hi, inc, self._time_zone())
         times = self.score.length * np.asarray(
             rescale_values(values, lims[k], self.sources.plims[k]), dtype=float)
         if (values.size > 1) and (np.diff(np.sort(times)).min() < self.ticks['duration']):
@@ -1284,6 +1295,8 @@ class Sonification:
             raise ValueError(f"Ticks {spacing} would fall closer together "
                              f"than their {self.ticks['duration']} s duration. "
                              "Use a larger increment.")
+        if self._time_zone() is not False:
+            values = datetimes.restore(values, self._time_zone())
         return values, times
 
     def _make_ticks(self):
