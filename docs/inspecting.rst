@@ -4,7 +4,7 @@ Representing Sonifications
 ##########################
 
 .. versionadded:: 1.5
-   Tables and mapping plots of a sonification, and provisional animation.
+   Tables detailing a sonification, and provisional mapping plots and animation.
 
 Tables and plots can be generated to illustrate how each sonification in an audio figure communicates its input data, showing the values each sound parameter takes to represent each source across its duration. As elsewhere, let's first make a simple audio figure:
 
@@ -52,7 +52,7 @@ Tables
    2      0.05       14.32
    ...
 
-With ``include_input=True``, each parameter also gets a column of the input data it was mapped from. Where a mapping function is applied (e.g. ``log10``),  columns give the output of these columns, i.e. the values actually used for mapping, noted in place of the column's unit (e.g. ``Pitch (input)`` over ``[-log10(input)]`` for ``['log10', 'invert']``), so the column keeps its name. 
+With ``include_input=True``, each parameter also gets a column of the input data it was mapped from. Where a mapping function is applied (e.g. ``log10``),  columns give the output of these columns, i.e. the values actually used for mapping, noted in place of the column's unit (e.g. ``Pitch (input)`` over ``[-log10(input)]`` for ``['log10', 'invert']``), so the column keeps the same name. 
 
 Data outside the play range (see *Shared time axis* in :doc:`audio_figure`) is omitted from the tables by default. However, setting ``include_unheard=True`` adds these omitted data points as rows with no time or mapped values, and flagged via an ``Unheard`` column.
 
@@ -88,8 +88,8 @@ Parameters that are explicitly held fixed per sonification or source (i.e. aren'
      parameter           value unit origin
    0      Note  G2 D3 A3 E4 B4        auto
 
-Visualising sonifications
-*************************
+Visualising sonifications (provisional)
+***************************************
 
 The ``plot_mapping`` function shows how each sonification maps input (source) data to the sound parameters used to represent it. By default, the *x*-axes are reserved for time mappings and *y*-axes for any other parameters. Bottom and left axes show the input data in their input units, while the top and right axes show how plotted data values get scaled to their mapped parameter ranges: namely occurence time in the sonification along the top, and expressive sound properties along the right.
 

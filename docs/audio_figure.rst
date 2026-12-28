@@ -47,8 +47,8 @@ A figure's audio system, e.g. ``'mono'``, ``'stereo'`` or ``'5.1'``, is set on c
 All sonifications in a figure use the same audio system and ``duration``, set by the initial sonification. Later sonifications take the figure's duration unless given a differentone explicitly, which raises an error.
 The ``AudioFigure`` defaults to allowing any note or transient triggered towards the end of the sonification to *ring-out* beyond the duration of the combined figure.  Sounds still playing when the figure's duration ends (e.g. the release of the final notes) can *ring out* past it. ``AudioFigure(ring_out=10)`` (the default) lets the mix run for up to 10 seconds beyond the figures, requested duration, ending once it has fallen below -60 dB of the peak. You can use ``ring_out=0`` to stop the audio at exactly the duration, replicating original STRAUSS behaviour.
 
-Shared time axis
-****************
+Shared time axis (provisional)
+******************************
 
 Sonifications in a figure exist on a *common time axis* by default, analogous to visual plots sharing an *x*-axis. This assumes that data mapped to time is in the same units for every sonification (e.g. *days* or *seconds*).
 
@@ -126,7 +126,7 @@ Along with the data, ``sonify`` takes these optional keywords:
      - Length of the sonification in seconds, shared by the whole figure.
    * - ``time_scaling``
      - ``'shared'``
-     - ``'shared'`` places the sonification on the figure's shared time axis, ``'fit'`` stretches it over the whole duration (see `Shared time axis`_).
+     - ``'shared'`` places the sonification on the figure's shared time axis, ``'fit'`` stretches it over the whole duration (see `Shared time axis <Shared time axis (provisional)_>`_).
    * - ``notes``
      - from the style
      - Notes to play overriding any specified in the style, using e.g. a chord name or a list of notes.

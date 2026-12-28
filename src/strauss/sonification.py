@@ -1072,6 +1072,10 @@ class Sonification:
                      waveform=False):
         """Plot each mapped parameter against the input data it came from.
 
+        .. note::
+            Provisional: this feature is new, and it may change in a
+            future release.
+
         See :func:`strauss.plotting.plot_mapping`, which draws it.
 
         One panel per parameter mapped, showing the mapped input data
@@ -1134,6 +1138,10 @@ class Sonification:
                         waveform=True, audio_codec='aac', **kwargs):
         """Animate the mapping plot along with the sonification.
 
+        .. note::
+            Provisional: this feature is new, and may change in a
+            future release.
+
         See :func:`strauss.plotting.animate_mapping`, which draws it.
 
         Draws the figure of :meth:`plot_mapping`, and runs a playhead
@@ -1184,6 +1192,10 @@ class Sonification:
 
     def add_ticks(self, increment=None, duration=0.04, level=0.25, tick_vol=None):
         """ Add ticks marking prescribed steps along the time axis
+
+        .. note::
+            Provisional: this feature is new, and it may change in a
+            future release.
 
         Ticks are transient sounds, analogous to ticks on a visual axis,
         and mixed into the sonification's audio on output (:meth:`save`,

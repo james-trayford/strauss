@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+Entries marked *(provisional)* are new features which may change in a future release,
+including before `2.0.0`.
+
 ### Added
 
 - A `notes` keyword for `AudioFigure.sonify()`, overriding the style's notes for one call,
@@ -14,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cross-fade looping for the `Sampler`: with `looping: "forward"`, `loop_xfade` (seconds)
   cross-fades the end of the loop into its start (equal-power), removing the click at
   each repeat. Defaults to `0`, a hard loop as before.
-- `Sampler` samples can be named in a `Score` by *alias* rather than note, e.g.
+- *(provisional)* `Sampler` samples can be named in a `Score` by *alias* rather than note, e.g.
   `Score([['kick', 'snare', 'hat']], 10)`, with `pitch` then binning sources onto
   the named samples as for notes. Notes and aliases can be mixed: notes are
   ordered low to high while aliases keep their position in the chord (e.g.
@@ -31,7 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   naming the sample each source sounds when using a `Sampler`.
 - `examples/Percussion.py` demonstrating alias-based sampling with synthesised drum hits.
 
-- `plot_mapping()` methods introduced to plot mappped parameters for sonifications. This
+- *(provisional)* `plot_mapping()` methods introduced to plot mappped parameters for sonifications. This
   applies to `Sonification` and `AudioFigure` objects, with `strauss.plot_mapping()` to
   refer to the active `AudioFigure`. For a sonification, one panel is included per mapped
   parameter (or per `Object` and mapped parameter if requested), and stacked vertically.  
@@ -42,7 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   show the `time` or `time_evo` mappings.
 - Plotted values are linked to the timing tables, so these correspond exactly. Each 
   `Object` is coloured separately and named in a legend.
-- Mapping plots are drawn in the STRAUSS colours, via `theme='dark'` (default) or
+- *(provisional)* Mapping plots are drawn in the STRAUSS colours, via `theme='dark'` (default) or
   `theme='light'`, or a dict giving the theme's own `bg`, `fg` and `series` colours
   (`strauss.plotting.PLOT_THEMES`). `strauss.set_plot_theme('light')` changes the default
   for plots and animations not given a `theme`, e.g. at the top of a notebook. Text is set in a sans serif, titles in bold italic and
@@ -57,7 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Plotting uses new `utilities.MinPixelLocator` to decide on where to put ticks, useful
   given axes can be significantly distorted. 
 
-- `Speech` generator, speaking a list of phrases, e.g.
+- *(provisional)* `Speech` generator, speaking a list of phrases, e.g.
   `Speech(['a red giant', 'a white dwarf'])` with the phrases named in the `Score`
   (`Score([['a red giant', 'a white dwarf']], '0m 10s')`), so `pitch` chooses which
   phrase each source speaks. Phrases are rendered with text-to-speech up front and
@@ -67,7 +70,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   key plays the nearest phrase as rendered - though `pitch_shift` still works if a
   deliberate shift is wanted. Pick the voice with `Speech(..., voice=...)`. Not yet
   available via a `Style`.
-- `call`, a *categorical* source mapping: input specifies the sound each source
+- *(provisional)* `call`, a *categorical* source mapping: input specifies the sound each source
   makes, e.g. `{'call': ['a red giant', 'a white dwarf', ...]}` for a `Speech`
   generator or `{'call': ['kick', 'snare', ...]}` for a `Sampler`. Labels are
  requested from the generator's sounds rather than rescaled, so the `Score`'s
@@ -76,7 +79,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `object_table()` as the `Sound` column, with the label as typed under
   `include_input=True`. Not yet supported from a file, by `AudioFigure`, or in
   `plot_mapping()`.
-- `Speech()` can be constructed with no phrases: a sonification requests
+- *(provisional)* `Speech()` can be constructed with no phrases: a sonification requests
   whatever its sources and score want, via the new `Speech.make_aliases()`
   and `Generator.make_aliases` flag and stored aribtrarily in scientific
   note notation (e.g. C#4).
@@ -104,7 +107,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sound device, rendering first if needed, so the mix can be heard outside a notebook.
 - Event tables gain a `merged` column where `max_notes_per_sec` merged events, giving
   the number of input events behind each row, whose values are aggregated over them.
-- `AudioFigure` now defaults to a shared time axis, ***assuming common time units across
+- *(provisional)* `AudioFigure` now defaults to a shared time axis, ***assuming common time units across
   sonifications***. Each sonification now holds a 'window' representing the time extent of
   sonified data, within a global sonification window. The *play range* is mapped onto the
   figure's duration, by default scaling to capture all sonifications (as for `matplotlib`
@@ -136,7 +139,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   triggered towards the end can sound out. `0` is a hard stop at the requested
   duration, as before. Also `Sonification(ring_out=...)` for individual sonifications, off
   (`0`) by default.
-- `AudioFigure.add_ticks(increment=None, duration=0.04, level=0.25)` and top-level
+- *(provisional)* `AudioFigure.add_ticks(increment=None, duration=0.04, level=0.25)` and top-level
   `strauss.add_ticks`, marking values of the input data mapped to time across the play
   range, chosen automatically (as for a matplotlib axis) where not given, in regular
   `increment`s, or at custom positions given as an iterable (analogous to
@@ -153,10 +156,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   values in a unit header, e.g. `Pitch (input)` over `[-log10(input)]` for
   `['log10', 'invert']`, letting the column keep its primary name. Mapping plots label
   their input axes the same way, e.g. `-log10(Pitch input)`.
-- Figure mapping plots share an x axis spanning all sonifications, with the play range
+- *(provisional)* Figure mapping plots share an x axis spanning all sonifications, with the play range
   highlighted (what is outside it is faded). Animations run on through the ring-out, the
   playhead stopping at the end of the play range.
-- `AudioFigure.print_timeline(width=80)` (and top-level `strauss.print_timeline`) prints
+- *(provisional)* `AudioFigure.print_timeline(width=80)` (and top-level `strauss.print_timeline`) prints
   a text block diagram of the timeline: a row per sonification, filled from its first time
   to its last, `█` inside the play range and `░` outside it, with the play range
   bracketed above and below. Sonifications fitted to the play range are marked `(fit)`.
@@ -197,7 +200,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `animate_mapping` and waveform panels render the sonification first if needed, so a video
   can be written, or a waveform drawn, straight after `sonify`. `Sonification.is_rendered`
   says whether it has been.
-- `animate_mapping` takes `audio_codec='mp3'` to encode the video's audio as MP3, for
+- *(provisional)* `animate_mapping` takes `audio_codec='mp3'` to encode the video's audio as MP3, for
   players without AAC support (e.g. VS Code's notebooks). The default `'aac'` is the
   most widely playable, so is used as before. Video formatting options could expand
   later.

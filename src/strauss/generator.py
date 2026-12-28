@@ -1001,6 +1001,10 @@ class Sampler(Generator):
     def set_aliases(self, aliases):
         """Name loaded samples, to call them by alias in a :obj:`Score`.
 
+        .. note::
+            Provisional: this feature is new, and it may change in a
+            future release.
+
         Each sample may have one alias, so exiting aliases are overwritten. 
 
         Args:
@@ -1029,6 +1033,10 @@ class Sampler(Generator):
 
     def resolve_alias(self, alias):
         """Find the root note of the sample an alias names.
+
+        .. note::
+            Provisional: this feature is new, and it may change in a
+            future release.
 
         Args:
           alias (:obj:`str`): alias of a loaded sample
@@ -1268,6 +1276,10 @@ class Sampler(Generator):
 
 class Speech(Sampler):
     """Speech generator class
+
+    .. note::
+        Provisional: this feature is new, and it may change in a
+        future release.
 
     This generator class speaks phrases, rendering each with
     text-to-speech (see :obj:`strauss.tts_caption`) and playing the

@@ -134,6 +134,10 @@ def set_plot_theme(theme):
     """Set the theme of plots and animations not given one, e.g.
     `'light'` for a notebook with a light background.
 
+    .. note::
+        Provisional: this feature is new, and it may change in a
+        future release.
+
     Args:
       theme (:obj:`str` or :obj:`dict`): the theme, as for
         :func:`plot_theme`
@@ -840,7 +844,12 @@ def plot_mapping(soni, show=True, panel_size=PANEL_SIZE, min_tick_points=20,
                  title=None, per_source=False, group_gap=0.35, theme=None,
                  waveform=False):
     """Draw :meth:`strauss.sonification.Sonification.plot_mapping`
-    for the sonification `soni`, which documents the arguments."""
+    for the sonification `soni`, which documents the arguments.
+
+    .. note::
+        Provisional: this feature is new, and may change in a
+        future release.
+    """
     spec = mapping_spec(soni, per_source, theme)
     # a stack of panels per parameter, end to end as they share their
     # time axis, with a gap between one parameter's stack and the next
@@ -998,7 +1007,12 @@ def animate_mapping(soni, fname=None, fps=30, dpi=100, highlight=0.5,
                     preview_fps=10, max_panels=6, ffmpeg_output=False,
                     waveform=True, audio_codec='aac', **kwargs):
     """Draw :meth:`strauss.sonification.Sonification.animate_mapping`
-    for the sonification `soni`, which documents the arguments."""
+    for the sonification `soni`, which documents the arguments.
+
+    .. note::
+        Provisional: this feature is new, and it may change in a
+        future release.
+    """
     if fname is not None and not soni.is_rendered:
         # the video carries the sonification's audio
         soni.render()

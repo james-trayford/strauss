@@ -843,6 +843,10 @@ class AudioFigure:
     def print_timeline(self, width=80):
         """ Print a block diagram of the sonifications on the time axis
 
+        .. note::
+            Provisional: this feature is new, and may change in a
+            future release.
+
         A row per sonification, spanning the play range and every
         sonification's data. Each character covers an equal stretch of
         time, filled from the sonification's first time to its last
@@ -1089,6 +1093,10 @@ class AudioFigure:
         """Plot constituent sonifications' mapped parameters against
         their input data, with one column per sonification.
 
+        .. note::
+            Provisional: this feature is new, and it may change in a
+            future release.
+
         Each column is the plot of
         :meth:`strauss.sonification.Sonification.plot_mapping` for one
         sonification, titled by its name in this figure. Can pass
@@ -1122,6 +1130,10 @@ class AudioFigure:
                         ffmpeg_output=False, waveform=True, audio_codec='aac',
                         **kwargs):
         """Animate the figure's mapping plot along with its mixed audio.
+
+        .. note::
+            Provisional: this feature is new, and it may change in a
+            future release.
 
         Draws the figure of :meth:`plot_mapping`, and runs a playhead
         across every column at the pace of the sonifications, as
@@ -1272,6 +1284,10 @@ class AudioFigure:
         
     def add_ticks(self, increment=None, duration=0.04, level=0.25):
         """ Add ticks marking regular steps of the play range
+
+        .. note::
+            Provisional: this feature is new, and it may change in a
+            future release.
 
         Ticks are short transients, like tick marks on a plot's axis,
         mixed into the figure's audio when it is rendered, at round
@@ -1451,6 +1467,10 @@ class AudioFigure:
     def get_play_range(self):
         """ Get the play range: the stretch of the shared time axis heard
 
+        .. note::
+            Provisional: this feature is new, and it may change in a future
+            release.
+
         The play range is mapped onto the figure's duration. Ends not
         set by :meth:`set_play_range` autoscale to the extent of the
         sonifications' windows.
@@ -1509,6 +1529,10 @@ class AudioFigure:
 
     def set_play_range(self, lo=None, hi=None, auto=False):
         """ Set the play range: the stretch of the shared time axis heard
+
+        .. note::
+            Provisional: this feature is new, and it may change in a
+            future release.
 
         The play range is mapped onto the figure's duration, and data
         outside it is not heard. As with :meth:`matplotlib.axes.Axes.set_xlim`,

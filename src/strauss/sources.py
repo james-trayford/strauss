@@ -350,6 +350,10 @@ class Source:
       naming required sound, e.g. 
       :obj:`{'call': ['kick', 'snare', 'kick']}`.
 
+    .. note::
+        Provisional: the `call` mapping is new, and may change for a 
+        future release.
+
     Attributes:
       mapped_quantities (:obj:`list(str)`): The subset of parameters to
         which data will be mapped.

@@ -4,7 +4,7 @@ Calling Samples and Spoken Phrases
 ##################################
 
 .. versionadded:: 1.5
-   Sample aliases, the ``call`` mapping and the ``Speech`` generator.
+   Provisional sample aliases, the ``call`` mapping and the ``Speech`` generator.
 
 The ``Sampler`` generator plays recorded audio clips or "samples", and the ``Speech`` generator speaks phrases using text-to-speech (TTS). Choosing which sample or phrase each source plays, by *alias* or by a ``call`` mapping, is new in v1.5.
 
