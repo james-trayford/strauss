@@ -112,4 +112,4 @@ soni2.hear()
 # 
 # NOTE: Change `"../../FILENAME.wav"` to your filepath of choice. By default, the sound file is normalised to that of the highest amplitude sample, but can be set to a lower normalisation by setting the `master_volume` parameter to a value between `0.` and `1.`.
 
-# soni2.save_combined(Path("..", "..", "day_sequence.wav"), True, master_volume=1.0)
+# soni2.save(Path("..", "..", "day_sequence.wav"), master_volume=1.0)

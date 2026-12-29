@@ -22,6 +22,10 @@ MAPPING_FUNCTIONS = {
     "reciprocal": get_func(np.reciprocal)
 }
 
+# Add a label attribute to each function for easier identification
+for _name, _func in MAPPING_FUNCTIONS.items():
+    _func.label = _name
+
 AVAILABLE_FUNCTIONS = ", ".join(MAPPING_FUNCTIONS)
 
 def get_presets(generator_type):
@@ -101,29 +105,29 @@ class Mapping(MonitoredBaseModel):
         examples=[(0.1, 0.8), (0, 24)]
     )
 
-    # The mapping function can either be a string e.g. 'log(x)' or a list of strings e.g. ['log(x)', '-x']. Defaults to None (x=x).
+    # The mapping function can either be a string e.g. 'log10' or a list of strings e.g. ['log10', 'invert']. Defaults to None (x=x).
     function: Union[str, List[str], None] = Field(
         default=None,
         title='Mapping Function',
         description=(
             'The mathematical function to apply when mapping this parameter data. '
-            'This is useful for scaling the data (e.g logarithmically) or reversing the polarity (-x) '
-            'so that the biggest values become the smallest values. '
-            f'The string must correspond to one of the pre-defined functions: {AVAILABLE_FUNCTIONS}'
+            'This is useful for scaling the data (e.g logarithmically) or flipping the polarity ("invert", '
+            'so that e.g. the biggest values become the smallest values). '
+            f'The string must correspond to one of the pre-defined functions: {AVAILABLE_FUNCTIONS}. '
             'Multiple functions can be applied at once by providing a list of strings in the order you want the functions applied.'
         ),
-        examples=['log2', ['invert', 'log10']]
+        examples=['log2', ['log10', 'invert']]
     )
 
     fixed: Union[int, float, None] = Field(
         default=None,
         title='Fixed Value',
         description=(
-            'The value to hold this parameter at for the duration of the sonification.'
+            'The value to hold this parameter at for the duration of the sonification. '
             'Some parameters are "evolvable" but we might want to fix them at certain values. '
             'For example, we might want to hard pan a source to the left for the duration of the sonification. '
             'We can achieve this by specifying "output": "pan" and "fixed": 0. '
-            'If using a fixed value, any input specified will be ignored, as the fixed value takes precedence.'
+            'If using a fixed value, any input specified will be ignored, as the fixed value takes precedence. '
             'The fixed value specified needs to be within the limits of the output parameter specified.'
         ),
         examples=[0, 1, 0.5, 0.3, 0.9]
@@ -248,6 +252,8 @@ class Mapping(MonitoredBaseModel):
 class GeneratorStyle(MonitoredBaseModel):
 
     # Generator type - defaults to Synthesizer 
+    # TODO: add 'speech' once a Style can carry the phrases to speak (see
+    # the generator set-up in audio_figure.py)
     type: Literal['sampler', 'synthesizer', 'synth', 'spectralizer'] = Field(
         default='synthesizer',
         title='Generator Type',
@@ -419,7 +425,7 @@ class Style(MonitoredBaseModel):
                 "mods": {
                     "filter": "on",
                     "cutoff": 0.8,
-                    "volume_envolope": {'A': 0.3}
+                    "volume_envelope": {'A': 0.3}
                 }
             }
         ]
@@ -515,16 +521,16 @@ class Style(MonitoredBaseModel):
                     "input": "flux",
                     "input_range": ["1%", "99%"],
                     "output": "pitch",
-                    "function": "log(x)"
+                    "function": "log10"
                 }
             ],
 
-            # 6. Multiple functions (invert + log)
+            # 6. Multiple functions (log, then invert)
             [
                 {
                     "input": "distance",
                     "output": "volume",
-                    "function": ["-x", "log(x)"]
+                    "function": ["log10", "invert"]
                 }
             ],
 
@@ -540,7 +546,7 @@ class Style(MonitoredBaseModel):
                     "input": "magnitude",
                     "output": "volume",
                     "output_range": [0.2, 1],
-                    "function": "-x"
+                    "function": "invert"
                 },
                 {
                     "input": "ra",
@@ -564,8 +570,8 @@ class Style(MonitoredBaseModel):
     pitch_binning: Literal['adaptive', 'uniform'] = Field(
         default='adaptive',
         title='Pitch Binning Mode',
-        description='The method used to determine how the data is binned into discrete pitches (if using pitch as a parameter).'
-                    'choose from "adaptive", where sources are binned by the pitch mapping such that each '
+        description='The method used to determine how the data is binned into discrete pitches (if using pitch as a parameter). '
+                    'Choose from "adaptive", where sources are binned by the pitch mapping such that each '
                     'interval is represented the same fraction of the time, and "uniform" where the pitch binning '
                     'is based on uniform size bins in the mapped pitch parameter.',
         examples=['adaptive', 'uniform']
@@ -627,6 +633,8 @@ class Style(MonitoredBaseModel):
             return value 
         
         # Could validate the chords/scales here? E.g. try to parse the chord name with pychord
+        # TODO: entries that aren't note names may be Sampler aliases (see
+        # Score) - validate against the sampler's aliases once it is loaded
 
         return value
 

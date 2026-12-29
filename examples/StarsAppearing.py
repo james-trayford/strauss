@@ -93,6 +93,6 @@ soni.render()
 
 soni.hear()
 
-# Run `soni.save_combined('<directory/to/filename.wav>')` if you want to save the sonification to a file.
-# soni.save_combined(Path('..', '..', 'rendered_stars_stereo.wav'),True)
+# Run `soni.save('<directory/to/filename.wav>')` if you want to save the sonification to a file.
+# soni.save(Path('..', '..', 'rendered_stars_stereo.wav'))
 

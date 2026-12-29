@@ -84,5 +84,5 @@ soni.hear()
 # **Combine and save sonification to a multi-channel wav** 
 # NOTE: Change `"../../FILENAME.wav"` to your filepath of choice
 
-# soni.save_combined(Path("..", "..", "earth.wav"), True)
+# soni.save(Path("..", "..", "earth.wav"))
 
