@@ -148,7 +148,7 @@ Ticks (provisional)
    fig.add_ticks(10)      # a tick at every multiple of 10
    fig.add_ticks([0, 10, 20, 40, 80])
 
-Without an ``increment``, round steps are chosen automatically, as ``matplotlib`` chooses an axis's ticks. An increment places ticks at its multiples, and a list (as for ``matplotlib``'s ``set_xticks``) places them at the given positions. Calling ``add_ticks`` again replaces the ticks.
+Without an ``increment``, ``strauss`` attempts to choose sensible steps automatically. Datetime steps are always fixed lengths of time by default (not calendar months or years, as these vary in length). If you'd prefer, say, the first of each month, you can can pass in an explicit list to ``add_ticks``, e.g. ``pd.date_range('2024-01-01', '2024-12-01', freq='MS')``). Steps of several days are counted from 1970, so can fall on arbitrary-looking dates, and daily ticks can move (e.g. from midnight to 01:00) once clocks change. Bear in mind that where valid datetimes are input, plot axes are labelled using calendar dates, so may not line up exactlywith the audible ticks! An increment places ticks at its multiples, and a list (as for ``matplotlib``'s ``set_xticks``) places them at the given positions. Calling ``add_ticks`` again replaces the ticks.
 
 ``duration`` is the length of each tick in seconds (``0.04`` by default), and ``level`` is their volume, as an amplitude or a string in decibels relative to the loudest peak across the sonifications (``0.25`` by default).
 

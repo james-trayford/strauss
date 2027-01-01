@@ -88,11 +88,18 @@ _kw_defaults = {
     # time axis; 'fit' stretches it over the whole play range
     # (reproducing) original STRAUSS behaviour
     'time_scaling': 'shared',
+    # is the date given day first (UK) or month first (US)?
+    'day_first': None,
+    # any fully specified format or datetimes, otherwise guess:
+    'datetime_format': None,
 }
 
 _time_scalings = ('shared', 'fit')
 
 _exclude_keys = ['name', 'level']
+
+# keywords that don't change sonifications, so don't tell
+_unhashed_keys = _exclude_keys + ['caption', 'day_first', 'datetime_format']
 
 # seconds of silence between a figure's captions, and its content
 _caption_pause = 0.5
@@ -115,10 +122,20 @@ def _is_name_end(val):
     a percentage string """
     return isinstance(val, str) and not val.strip().endswith('%')
 
-def _column_data(column):
+def _format_numbers(numbers, span=None):
+    """ Write out numbers, with enough digits to distinguish those spanning
+    `span`"""
+    numbers = np.asarray(numbers, dtype=float)
+    span, largest = span or np.ptp(numbers), np.abs(numbers).max()
+    digits = 4
+    if span > 0:
+        digits += max(int(np.ceil(np.log10(largest/span))), 0)
+    return [f"{n:.{min(digits, 15)}g}" for n in numbers]
+
+def _column_data(column, datetime_format):
     """ A data frame column's values, as numbers unless using datetimes, 
     which are left to be converted with any other input data """
-    if datetimes.convert(column) is not None:
+    if datetimes.convert(column, **datetime_format) is not None:
         return column.to_numpy()
     return column.to_numpy(dtype=float, na_value=np.nan)
 
@@ -166,7 +183,7 @@ def read_yaml(filename):
     return yamldict
 
 
-def _time_window(data_maps, args):
+def _time_window(data_maps, args, formats={}):
     """ Find a sonification's window on the figure's time axis
 
     A 'window' represents the time input range truncated or extended with
@@ -177,6 +194,8 @@ def _time_window(data_maps, args):
       data_maps (:obj:`list`): the style's data mappings, in the order
         specified
       args (:obj:`list`): the input data, one entry per data mapping
+      formats (`optional`, :obj:`dict`): how datetimes got interpreted,
+        by index in `args`, to then set and interpret any limits.
 
     Returns:
       tdx (:obj:`int` or :obj:`None`): index of the time data in
@@ -203,7 +222,8 @@ def _time_window(data_maps, args):
         vallims = mapping.input_range
     else:
         vallims = ('0%', '100%')
-    window = tuple(float(l) for l in set_limits(vallims, tvals, warn=False))
+    window = tuple(float(l) for l in set_limits(
+        vallims, tvals, warn=False, datetime_format=formats.get(tdx)))
     return tdx, tvals, window
 
 def _clip_track(args, tvals, lo, hi):
@@ -356,6 +376,15 @@ class AudioFigure:
             caption (str, optional): a caption to say before the figure content,
                                     used if the figure isn't given one of its
                                     own (see `set_caption`).
+            day_first (bool, optional): for datetimes given as strings,
+                                    whether the day is before the month, e.g.
+                                    False for '03/25/2024'. Inferred where
+                                    not given if possible, else day first.
+            datetime_format (str, optional): the full `strftime` format of
+                                    datetimes given as strings, in place of
+                                    `day_first`, e.g. '%m/%d/%Y %H:%M'.
+                                    (Datetimes as input data are provisional,
+                                    and may change in a future release.)
             **kwargs: Additional parameters to override or supplement the style.
                                     Keywords not recognised raise a warning.
 
@@ -371,12 +400,12 @@ class AudioFigure:
                           "fix a parameter's value.")
 
         sonpars, style, args = self._prepare(args, kwargs)
-        args, zones = self._read_datetimes(style, args)
+        args, zones, formats = self._read_datetimes(style, args, sonpars)
 
         # We analyse if this is a repeat sonification...
         # Initially filter relevent keys
         kwargs_to_hash = {k: v for k, v in sonpars.items()
-                          if k not in _exclude_keys + ['caption']}
+                          if k not in _unhashed_keys}
         args_to_hash = [arg_hash(arg) for arg in args]
 
         # Put it in a dictionary, and get a unique hash
@@ -426,8 +455,10 @@ class AudioFigure:
                            if k not in _exclude_keys},
                 # a single data array has no time data of its own
                 'implicit_time': len(args) == 1,
-                # the timezone of data given as datetimes, by data mapping
-                'datetimes': zones}
+                # the timezone of data given as datetimes, by mapping order
+                'datetimes': zones,
+                # and how any datetime strings were read where relevant
+                'datetime_formats': formats}
 
         _sonification, window, lims, times = self._build(sonpars, style, args, call)
 
@@ -478,27 +509,62 @@ class AudioFigure:
 
         Datetimes are handled internally on an absolute scale (days since
         1970, as matplotlib's date numbers), so can clash with other time
-        input types, or with those without an explicit timezone (assuming UTC).
+        inputs, or with those without an explicit timezone (assuming UTC).
         """
-        shared = [n for n in self._shared_windows()
-                  if n != name and self._time_scaling(n) == 'shared']
-        if not shared or self._time_scaling(name) != 'shared' \
-                or self.windows[name] is None:
+        # times changed by a function are warned of by _check_time_functions
+        zones = {}
+        for n in self._shared_windows():
+            if self._time_scaling(n) == 'shared' and self._time_function(n) == 'x':
+                zones[n] = self._sonification_zone(n)
+        if name not in zones:
             return
-        new, prior = (self._sonification_zone(n) for n in (name, shared[0]))
-        if (new is False) != (prior is False):
-            kinds = ('numbers', 'datetimes')
-            warnings.warn(
-                f"Sonification '{name}' has {kinds[new is not False]} for times, "
-                f"but '{shared[0]}' has {kinds[prior is not False]}, so they don't "
-                "share a time axis. Give both as datetimes, or use "
-                "time_scaling='fit'.", stacklevel=3)
-        elif (new is None) != (prior is None):
-            none, some = (name, shared[0]) if new is None else (shared[0], name)
+        new = zones.pop(name)
+        dated, numeric = [], []
+        for n, tz in zones.items():
+            if tz is False:
+                # as we use a 'False' tz to indicate non-datetime data
+                numeric.append(n)
+            else:
+                dated.append(n)
+        if new is False and dated:
+            self._warn_numbers([name], dated)
+        elif new is not False and numeric and not dated:
+            self._warn_numbers(numeric, [name])
+        elif new is not False and dated and (new is None) != (zones[dated[0]] is None):
+            none, some = (name, dated[0]) if new is None else (dated[0], name)
             warnings.warn(
                 f"Sonification '{none}' has datetimes without a timezone, but "
                 f"'{some}' has one, {none}'s is taken to be in UTC.",
                 stacklevel=3)
+
+    def _warn_numbers(self, numeric, dated):
+        """ Warn that sonifications with numbers for times share an axis with
+        datetimes, and say how to line them up
+
+        Args:
+          numeric, dated (:obj:`list` of :obj:`str`): the sonifications with
+            numbers, and with datetimes
+        """
+        def ends(names):
+            # of the data itself, as windows can extend further out
+            starts, stops = [], []
+            for n in names:
+                starts.append(np.nanmin(self.times[n]))
+                stops.append(np.nanmax(self.times[n]))
+            return [np.nanmin(starts), np.nanmax(stops)]
+
+        numbers = ' to '.join(_format_numbers(ends(numeric)))
+        dates, days = datetimes.describe(ends(dated), self._time_zone())
+        names = ', '.join(f"'{n}'" for n in numeric)
+        subject = (f"Sonification {names} has" if len(numeric) == 1
+                   else f"Sonifications {names} have")
+        warnings.warn(
+            f"{subject} numbers for times ({numbers}), but the figure's time "
+            f"axis has datetimes ({' to '.join(dates)}, or days "
+            f"{' to '.join(days)}). Numbers are read as days since "
+            f"{datetimes.epoch()} UTC, so convert them to datetimes to line "
+            "them up, e.g. pd.to_datetime(times, unit='D', "
+            f"origin='{dates[0][:10]}').", stacklevel=4)
 
     def _sonification_zone(self, name):
         """ The timezone of a sonification's time data, as for :meth:`_time_zone` """
@@ -508,36 +574,75 @@ class AudioFigure:
         """ The timezone of the shared time axis, where it is of datetimes
 
         Returns:
-          tz: that of the first sonification on the axis, :obj:`None` for
-            datetimes without one, or :obj:`False` where not datetimes
+          tz: that of the first sonification on the axis with datetimes,
+            :obj:`None` for datetimes without one, or :obj:`False` where
+            none have datetimes
         """
-        name = next(iter(self._shared_windows()), None)
-        return False if name is None else self._sonification_zone(name)
+        for name in self._shared_windows():
+            tz = self._sonification_zone(name)
+            if tz is not False:
+                return tz
+        return False
 
-    def _read_datetimes(self, style, args):
+    def _datetime_format(self):
+        """ How to read datetimes given as strings for a shared time axis
+
+        Returns:
+          datetime_format (:obj:`dict`): the keywords of
+            :func:`strauss.datetimes.convert_one`, as the time data was
+            read. Empty where that doesn't say, or sonifications differ
+        """
+        formats, orders = [], set()
+        for name in self._shared_windows():
+            fmt = self.sonifications[name]._datetime_format()
+            if any(v is not None for v in fmt.values()):
+                formats.append(fmt)
+                orders.add(fmt.get('day_first'))
+        if len(orders - {None}) > 1:
+            return {}
+        # a full format says the most
+        formats.sort(key=lambda f: f.get('datetime_format') is None)
+        return formats[0] if formats else {}
+
+    def _read_datetimes(self, style, args, sonpars):
         """ Convert any input data given as datetimes to numbers
 
         Args:
           style (:class:`~strauss.styles.Style`): the loaded style
           args (:obj:`tuple`): the data arrays, as from :meth:`_prepare`
+          sonpars (:obj:`dict`): the keywords, likewise
 
         Returns:
           args (:obj:`tuple`): the data arrays, with datetimes converted
           zones (:obj:`dict`): the timezone of each array converted, by
             the index of its data mapping
+          formats (:obj:`dict`): likewise, how strings are to be read, as
+            the keywords of :func:`strauss.datetimes.convert_one`
+
+        Raises:
+          ValueError: if given a `datetime_format` no array is in
         """
+        given = {k: sonpars[k] for k in ('day_first', 'datetime_format')}
         outputs = [m.output for m in style.map if m.fixed is None]
         # the point index stands in for time with a single data array
         first = 1 if len(args) == 1 else 0
-        args, zones = list(args), {}
+        args, zones, formats = list(args), {}, {}
         for i, arg in enumerate(args, start=first):
             if i < len(outputs) and outputs[i] in sources.categorical:
                 # labels are names, whatever they look like
                 continue
-            converted = datetimes.convert(arg)
+            converted = datetimes.read(arg, **given)
             if converted is not None:
-                args[i - first], zones[i] = converted
-        return tuple(args), zones
+                args[i - first], zones[i], day_first = converted
+                formats[i] = dict(given)
+                if day_first is not None:
+                    formats[i]['day_first'] = day_first
+        if given['datetime_format'] is not None and not zones:
+            raise ValueError(f"datetime_format='{given['datetime_format']}' was "
+                             "given, but no data are datetimes, or strings in that "
+                             "format. Note digit columns (e.g. 20240301) are read "
+                             "from files as numbers, so must be made strings first.")
+        return tuple(args), zones, formats
 
     def _prepare(self, args, kwargs):
         """ Read the keywords, style and data of a :meth:`sonify` call
@@ -548,6 +653,11 @@ class AudioFigure:
           args (:obj:`tuple`): the data arrays, one per data mapping
         """
         sonpars, is_default = fill_from_kwargs(kwargs)
+        datetime_format = {k: sonpars[k] for k in ('day_first', 'datetime_format')}
+        if None not in datetime_format.values():
+            raise ValueError("Give either 'day_first' or 'datetime_format', not both.")
+        if sonpars['day_first'] not in (None, True, False):
+            raise ValueError(f"day_first={sonpars['day_first']!r} is not True or False.")
         # sonifications share the figure's duration, unless given another
         if is_default['duration'] and self.length is not None:
             sonpars['duration'] = self.length
@@ -590,7 +700,7 @@ class AudioFigure:
                     if col is None:
                         # If no input, default to auto-mapping based on position in style file
                         if i < len(df.columns):
-                            resolved.append(_column_data(df.iloc[:, i]))
+                            resolved.append(_column_data(df.iloc[:, i], datetime_format))
                         else:
                             break
                     elif isinstance(col, int):
@@ -600,7 +710,7 @@ class AudioFigure:
                                 f"Column index {col} out of range. "
                                 f"DataFrame has {len(df.columns)} columns."
                             )
-                        resolved.append(_column_data(df.iloc[:, col]))
+                        resolved.append(_column_data(df.iloc[:, col], datetime_format))
                     elif isinstance(col, str):
                         # If string, use that column name
                         if col not in df.columns:
@@ -608,7 +718,7 @@ class AudioFigure:
                                 f"Column '{col}' not found in data. "
                                 f"Available columns: {list(df.columns)}"
                             )
-                        resolved.append(_column_data(df[col]))
+                        resolved.append(_column_data(df[col], datetime_format))
                     else:
                         raise TypeError(
                             f"style.map[i].input must be an int (column index) or str "
@@ -658,7 +768,8 @@ class AudioFigure:
                           f"{len(args) - len(data_maps)} will not be used.")
 
         # with a single data array, the point index stands in for time
-        tdx, tvals, window = _time_window(data_maps, args)
+        tdx, tvals, window = _time_window(data_maps, args,
+                                          call['datetime_formats'])
         times = tvals
 
         # the input time limits mapped onto the figure's duration
@@ -872,8 +983,13 @@ class AudioFigure:
         if angle_unit:
             _sources.table_angle_unit = angle_unit
         _sources.fromdict(map_data)
-        _sources.datetimes = {to_map[i]: tz for i, tz in call['datetimes'].items()
-                              if i < len(data_maps)}
+        _sources.datetimes, _sources.datetime_formats = {}, {}
+        for i, tz in call['datetimes'].items():
+            if i < len(data_maps):
+                _sources.datetimes[to_map[i]] = tz
+        for i, fmt in call['datetime_formats'].items():
+            if i < len(data_maps):
+                _sources.datetime_formats[to_map[i]] = fmt
 
         # name the sources, now that we know how many there are
         if source_names is not None:
@@ -960,6 +1076,9 @@ class AudioFigure:
         with data stretched over the play range, and marked `(fit)`.
         One with no time data yet is marked as `(no time data)`.
 
+        Where times are datetimes, the numbers of days used for them
+        internally are given too.
+
         Args:
           width (`optional`, :obj:`int`): Num. chars representing time axis
         """
@@ -1005,15 +1124,16 @@ class AudioFigure:
                                        + '─'*max(last - first - 1, 0)
                                        + (right if last > first else ''))
         tz = self._time_zone()
+        days = None
         if tz is False:
-            lo, hi, start, end = (f"{t:.4g}" for t in (lo, hi, start, end))
+            # enough digits to tell the ends of the play range apart
+            lo, hi, start, end = _format_numbers([lo, hi, start, end], span=hi - lo)
         else:
-            # to the second, unless the play range is only seconds long
-            spec = 'milliseconds' if hi - lo < 1e-3 else 'seconds'
-            lo, hi, start, end = (t.isoformat(' ', spec) for t in
-                                  datetimes.restore([lo, hi, start, end], tz))
+            (lo, hi, start, end), days = datetimes.describe([lo, hi, start, end], tz)
         print(f"play range {lo} - {hi} over {self.length:g} s, "
               f"of {start} - {end} shown")
+        if days is not None:
+            print("(days, used internally: {} - {}, of {} - {})".format(*days))
         print(bracket('┌', '┐'))
         for label, row in rows.items():
             print(f"{label:<{pad}}{row}")
@@ -1184,17 +1304,19 @@ class AudioFigure:
         Returns:
           time_axis (:obj:`dict` or :obj:`None`): the `'span'` of its
             time axis, and the stretch of it `'played'`, in input time
-            units, or :obj:`None` where it has no time limits. A
+            units, and its timezone `'tz'` as for :meth:`_time_zone`, or
+            :obj:`None` where it has no time limits. A
             :obj:`'fit'` sonification spans and plays its own window.
         """
         lims = self.time_lims.get(name)
         if lims is None:
             return None
         if self._time_scaling(name) == 'fit':
-            return {'span': lims, 'played': lims}
+            return {'span': lims, 'played': lims,
+                    'tz': self._sonification_zone(name)}
         extent = self._windows_extent() or lims
         return {'span': (min(extent[0], lims[0]), max(extent[1], lims[1])),
-                'played': lims}
+                'played': lims, 'tz': self._time_zone()}
 
     def plot_mapping(self, name=None, show=True, panel_size=None,
                      title=None, **kwargs):
@@ -1573,7 +1695,8 @@ class AudioFigure:
             those outside the play range being dropped. For datetimes,
             can be a :obj:`datetime.timedelta`, a number of days, or
             specific datetimes to tick. Chosen automatically where not
-            given.
+            given, always as a fixed length of time (so not months or
+            years, which vary).
           duration (`optional`, :obj:`float`): length of each tick in
             seconds
           level (`optional`, :obj:`float` or :obj:`str`): tick volume
@@ -1583,7 +1706,8 @@ class AudioFigure:
         Raises:
           ValueError: if `increment` or `duration` is not positive
         """
-        increment = check_tick_settings(increment, duration, self._time_zone())
+        increment = check_tick_settings(increment, duration, self._time_zone(),
+                                        self._datetime_format())
         self.ticks = {'increment': increment, 'duration': duration,
                       'level': level, 'muted': False}
 
@@ -1740,7 +1864,7 @@ class AudioFigure:
             return None
         return (min(w[0] for w in wins), max(w[1] for w in wins))
 
-    def get_play_range(self):
+    def get_play_range(self, as_numbers=False):
         """ Get the play range: the stretch of the shared time axis heard
 
         .. note::
@@ -1750,6 +1874,11 @@ class AudioFigure:
         The play range is mapped onto the figure's duration. Ends not
         set by :meth:`set_play_range` autoscale to the extent of the
         sonifications' windows.
+
+        Args:
+          as_numbers (`optional`, :obj:`bool`): give datetimes as the
+            numbers used internally, i.e. days since the epoch
+            (1970-01-01 UTC)
 
         Returns:
           play_range (:obj:`tuple` or :obj:`None`): (lo, hi), in input
@@ -1761,9 +1890,41 @@ class AudioFigure:
           ValueError: if the play range resolves to `lo` >= `hi`
         """
         prange, tz = self._play_range(), self._time_zone()
-        if (prange is None) or (tz is False):
+        if (prange is None) or (tz is False) or as_numbers:
             return prange
         return tuple(datetimes.restore(prange, tz))
+
+    def get_windows(self, as_numbers=False):
+        """ Get each sonification's window: the stretch of time it covers
+
+        .. note::
+            Provisional: this feature is new, and it may change in a future
+            release.
+
+        This is the extent of any time data, unless time limits are set by
+        the style, e.g. time after which to add a tail after last event.
+
+        Args:
+          as_numbers (`optional`, :obj:`bool`): give datetimes as the
+            numbers used internally, i.e. days since the epoch
+            (1970-01-01 UTC)
+
+        Returns:
+          windows (:obj:`dict`): (start, end) of each by sonification name,
+            in input time units (as :obj:`pandas.Timestamp` where on a time
+            axis of datetimes), or :obj:`None` for one with no time data
+        """
+        windows = {}
+        for name in self.sonifications:
+            window = self.windows.get(name)
+            if (window is None) or not np.all(np.isfinite(window)):
+                windows[name] = None
+                continue
+            tz = (self._time_zone() if self._time_scaling(name) == 'shared'
+                  else self._sonification_zone(name))
+            windows[name] = (window if (tz is False) or as_numbers
+                             else tuple(datetimes.restore(window, tz)))
+        return windows
 
     def _play_range(self, extra=None):
         """ Resolve the play range, see :meth:`get_play_range`
@@ -1843,8 +2004,10 @@ class AudioFigure:
             add a tail a fifth its length, or as the name of a
             sonification on the shared time axis. For datetimes, also a
             datetime or string of one, in the axis' timezone if it has
-            none. `lo` can instead be a tuple `(lo, hi)`, with `hi` not
-            given
+            none. Strings are read in the same day and month order as
+            existing time data. Numbers are taken as days since the epoch
+            (1970-01-01 UTC). `lo` can instead be a tuple `(lo, hi)`, with
+            `hi` not given
           auto (`optional`, :obj:`bool` or :obj:`str`): :obj:`True`
             returns both ends to autoscaling over every window, and
             :obj:`'overlap'` scales them to where every window overlaps,
@@ -1877,7 +2040,7 @@ class AudioFigure:
             if val is None:
                 continue
             date = None if val in shared else datetimes.convert_one(
-                val, self._time_zone() or None)
+                val, self._time_zone() or None, **self._datetime_format())
             if date is not None:
                 if shared and self._time_zone() is False:
                     raise ValueError(f"Play range end '{val}' is a datetime, but "

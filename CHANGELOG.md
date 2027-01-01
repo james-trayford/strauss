@@ -166,14 +166,23 @@ including before `2.0.0`.
 - *(provisional)* Figure mapping plots share an x axis spanning all sonifications, with the play range
   highlighted (what is outside it is faded). Animations run on through the ring-out, the
   playhead stopping at the end of the play range.
-- Datetimes added as a valid input, with `datetime`, `numpy` or `pandas` datetimes, or
+- *(provisional)* Datetimes added as a valid input, with `datetime`, `numpy` or `pandas` datetimes, or
   strings formatted as such (a full date, e.g. `'2024-03-01 12:30'`), for any parameter but
-  `call`. These are converted to numbers of days (matplotlib's date numbers) to be sonified,
+  `call`. These are converted to numbers of days (matplotlib's "date numbers") to be sonified,
   and reported as datetimes in plot axes, `get_play_range`, `get_tick_times` and 
   `print_timeline`. `set_play_range` and `add_ticks` take datetimes (or strings of them), 
-  and `add_ticks` a `timedelta` step. Strings of numbers (e.g. `'2024'`) stay numbers, and 
-  ambiguous dates (`'03/04/2024'`) are read day first, with a warning.
+  and `add_ticks` a `timedelta` step. Steps are always fixed lengths of time, including those
+  chosen automatically, so never calendar months or years. Strings of numbers (e.g. `'2024'`) stay numbers, and
+  ambiguous dates (`'03/04/2024'`) are read day first, with a warning. The `sonify` keywords
+  `day_first` or `datetime_format` (a `strftime` format, which also allows strings of digits,
+  e.g. `'20240301'`) demonstrate the expected format, raising an error if the data doesn't fit.
+  Strings given to `set_play_range` and `add_ticks` are read in the same format as the time data.
+  Where any sonification on the shared time axis has datetimes, the whole axis does, with a
+  warning if others have numbers. `print_timeline` gives the numbers of days too, as does
+  `get_play_range(as_numbers=True)`.
   New `strauss.datetimes` module.
+- *(provisional)* `AudioFigure.get_windows()` (and top-level `strauss.get_windows`) gives the
+  (start, end) of each sonification's window on the time axis, by name.
 - *(provisional)* `AudioFigure.print_timeline(width=80)` (and top-level `strauss.print_timeline`) prints
   a text block diagram of the timeline: a row per sonification, filled from its first time
   to its last, `█` inside the play range and `░` outside it, with the play range

@@ -426,6 +426,9 @@ class Source:
         # timezone of each input given as datetimes (None for none), by name.
         # Their raw_mapping uses numerical times, see strauss.datetimes
         self.datetimes = {}
+        # how strings of these were read, by name: the 'day_first' and
+        # 'datetime_format' of strauss.datetimes.convert, to read limits by
+        self.datetime_formats = {}
 
         # non-finite value handling, with the mask filled in once the data
         # has been read in and the mapping functions applied
@@ -640,10 +643,11 @@ class Source:
           data: converted if datetimes, otherwise as it was
         """
         # labels are names, whatever they look like
-        converted = None if key in categorical else datetimes.convert(data)
+        converted = None if key in categorical else datetimes.read(data)
         if converted is None:
             return data
-        data, self.datetimes[key] = converted
+        data, self.datetimes[key], day_first = converted
+        self.datetime_formats[key] = {'day_first': day_first}
         return data
 
     def datetime_input(self, key):
@@ -1028,7 +1032,8 @@ class Source:
 
             # set the limits in input units. Non-finite values are excluded,
             # so that one missing value cannot set the range for every source
-            lims = set_limits(vallims[key], mapvals, warn=True)
+            lims = set_limits(vallims[key], mapvals, warn=True,
+                              datetime_format=self.datetime_formats.get(key))
 
             # then fill the gaps, so that they propagate no further than the
             # limits they have just been left out of
@@ -1388,7 +1393,7 @@ class Objects(Source):
 
         return nan_mute_envelope(mask, times, ramp)
 
-def set_limits(vallims, mapvals, warn=True):
+def set_limits(vallims, mapvals, warn=True, datetime_format=None):
     # sources need not share a length - and do not, once samples with no
     # finite time have been dropped from some of them - so flatten source by
     # source rather than stacking, which cannot handle a ragged set
@@ -1406,7 +1411,10 @@ def set_limits(vallims, mapvals, warn=True):
 
     lims = []
     for l in vallims:
-        if isinstance(l, str) and ('%' in l or datetimes.convert_one(l) is None):
+        # datetimes can notate limits, as can numerical values
+        number = (None if isinstance(l, str) and '%' in l
+                  else datetimes.convert_one(l, **(datetime_format or {})))
+        if isinstance(l, str) and number is None:
             if ('%' not in l) and warn:
                 warnings.warn("Specifying percentiles without appending a '%' character "
                               "(e.g. XX%) currently works but is deprecated for more "
@@ -1430,8 +1438,6 @@ def set_limits(vallims, mapvals, warn=True):
             lim = sub + (np.nanpercentile(flat, pc) - sub)*buff
             lims.append(lim)
         else:
-            # numerical values notate absolute limits, as do datetimes
-            number = datetimes.convert_one(l)
             lims.append(l if number is None else number)
     return lims
         

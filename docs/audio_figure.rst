@@ -100,6 +100,39 @@ A warning is given where sonifications sharing the axis map time with different 
 .. warning::
    Support for mapping functions (e.g. ``log10``, ``invert``) may be dropped in a future version, at least for the time axis. To be safe, apply any transformation to your data before sonifying, and sonify everything in the same units (e.g. seconds, years, weeks, etc.).
 
+Datetimes (provisional)
+***********************
+
+Data can be given as datetimes, usually mapped to time (``time``, ``time_evo``) itself: ``datetime``, ``numpy`` or ``pandas`` datetimes, or strings with a full date (e.g. ``'2024-03-01 12:30'``), in arrays, data frames or CSV files. The play range, ticks, tables, plots and timeline are then formatted as datetimes too:
+
+.. code-block:: python
+
+   fig = strauss.AudioFigure()
+   fig.sonify(dates, y)                             # from 1 to 30 March 2024
+   fig.set_play_range('2024-03-10', '2024-03-20')   # or datetime objects
+   fig.add_ticks(datetime.timedelta(days=1))
+   fig.get_play_range()                             # (Timestamp('2024-03-10 00:00:00'), ...)
+
+The format of strings is guessed from the data where possible. Dates that could be read either way, due to e.g. mixed conventions of starting date strings with days (UK) or months (US), such as ``'03/04/2024'``, are read day first by default with a warning. To say how they should be read, use one of:
+
+.. code-block:: python
+
+   y     = [0,1,2]
+   dates = ['03/04/2024', '03/05/2024', '03/06/2024']         # in US format
+   fig.sonify(dates, y, day_first=False)                      # 4 March
+   fig.sonify(dates, y, datetime_format='%m/%d/%Y %H:%M')     # the full format
+
+An error is raised if data don't fit. A ``datetime_format`` (see Python's `format codes <https://docs.python.org/3/library/datetime.html#format-codes>`_) also allows strings of digits such as ``'20240301'``, which are otherwise taken as numbers. Both apply to every array of datetime strings in the call, so if these differ, convert them with ``pandas.to_datetime`` first. Strings given to ``set_play_range`` and ``add_ticks`` follow the format set/guessed for the time data, while ISO dates (``'2024-03-01'``) can always be used.
+
+Datetimes can also carry a timezone, and play range limits and ticks without one are taken to be in the same zone as the data. Datetimes without a timezone are treated as UTC if they share an axis with others that do have one, with a warning.
+
+Internally, datetimes are numbers of days since 1970-01-01 UTC ('the epoch'). These are shown by ``print_timeline``, and given by ``get_play_range(as_numbers=True)`` and ``get_windows(as_numbers=True)``, where ``get_windows`` gives the start and end of each sonification's window. If a sonification with numbers input for times shares the axis with datetimes, its numbers are read as days since the epoch, with a warning. Convert them to datetimes to line them up, e.g. for days since 1 March 2024:
+
+.. code-block:: python
+
+   import pandas as pd
+   times = pd.to_datetime(times, unit='D', origin='2024-03-01')
+
 Sonify keywords
 ***************
 
@@ -127,6 +160,9 @@ Along with the data, ``sonify`` takes these optional keywords:
    * - ``time_scaling``
      - ``'shared'``
      - ``'shared'`` places the sonification on the figure's shared time axis, ``'fit'`` stretches it over the whole duration (see `Shared time axis <Shared time axis (provisional)_>`_).
+   * - ``day_first``, ``datetime_format``
+     - inferred
+     - How to read datetimes given as strings, by whether the day is before the month, or their full format (see `Datetimes <Datetimes (provisional)_>`_).
    * - ``notes``
      - from the style
      - Notes to play overriding any specified in the style, using e.g. a chord name or a list of notes.

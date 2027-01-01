@@ -65,10 +65,14 @@ def set_play_range(lo=None, hi=None, auto=False):
     fig = _get_current_figure()
     fig.set_play_range(lo, hi, auto)
 
-def get_play_range():
+def get_play_range(as_numbers=False):
     """Get the current figure's play range, see :meth:`AudioFigure.get_play_range`."""
     fig = _get_current_figure()
-    return fig.get_play_range()
+    return fig.get_play_range(as_numbers)
+
+def get_windows(as_numbers=False):
+    """Get the current figure's sonification windows, see :meth:`AudioFigure.get_windows`."""
+    return _get_current_figure().get_windows(as_numbers)
 
 def print_timeline(width=80):
     """Print the current figure's timeline, see :meth:`AudioFigure.print_timeline`."""

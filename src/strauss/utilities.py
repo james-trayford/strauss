@@ -1081,8 +1081,8 @@ def tick_positions(lo, hi, increment=None, tz=False):
       increment (`optional`, :obj:`float` or iterable): step between
         ticks, placed at its round multiples, or (as matplotlib's
         `set_xticks`) the tick positions themselves. Chosen
-        automatically, as matplotlib chooses an axis' ticks, where not
-        given.
+        automatically where not given, as matplotlib chooses an axis'
+        ticks, or for datetimes as a fixed length of time.
       tz (`optional`): timezone of a range of datetimes (see
         :mod:`strauss.datetimes`), :obj:`None` for those without one,
         or :obj:`False` for a range of numbers
@@ -1107,11 +1107,12 @@ def tick_positions(lo, hi, increment=None, tz=False):
     return values + 0.
 
 
-def check_tick_settings(increment, duration, tz=False):
+def check_tick_settings(increment, duration, tz=False, datetime_format=None):
     """ Validate :func:`tick_positions` settings, returning `increment`
 
     Datetimes and durations are converted to numbers, with datetimes having
-    no timezone taken to be in `tz`, if any.
+    no timezone taken to be in `tz`, if any, and strings of them read by
+    `datetime_format`, the keywords of :func:`strauss.datetimes.convert_one`.
 
     Raises:
       ValueError: for a non-positive step or duration, or non-finite
@@ -1119,8 +1120,16 @@ def check_tick_settings(increment, duration, tz=False):
     """
     increment = datetimes.to_days(increment)
     if np.ndim(increment) > 0:
-        if datetimes.convert(increment) is not None:
-            increment = [datetimes.convert_one(i, tz or None) for i in increment]
+        given = dict(datetime_format or {})
+        if not any(v is not None for v in given.values()):
+            # go by all of the ticks together, where the data doesn't say
+            found = datetimes.read(increment)
+            given = {'day_first': found and found[2]}
+        dates = [datetimes.convert_one(i, tz or None, **given) for i in increment]
+        if any(d is not None for d in dates):
+            if any(d is None for d in dates):
+                raise ValueError("Tick positions mix datetimes with other values.")
+            increment = dates
         increment = np.unique(np.asarray(increment, dtype=float).ravel())
         if not np.all(np.isfinite(increment)):
             raise ValueError("Tick positions must be finite.")

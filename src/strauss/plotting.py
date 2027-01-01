@@ -765,6 +765,29 @@ def _draw_outside(ax, spec, j, xkey, name, xs, ys, limits, alpha=0.3):
                 lw=1., alpha=alpha, zorder=1)
 
 
+def _input_zone(soni, key):
+    """For an axis of input data, if datetimes, any timezone specified.
+
+    Time is formatted as on the shared time axis, where there is one,
+    so adjacent sonifications are consistent in the plot.
+
+    Args:
+      soni (:class:`~strauss.sonification.Sonification`): the sonification
+      key (:obj:`str` or :obj:`None`): the mapped parameter
+
+    Returns:
+      tz: the timezone, :obj:`None` for datetimes without one, or
+      :obj:`False` if the input is not a datetime
+    """
+    if key in getattr(soni.sources, 'map_funcs', {}):
+        # no longer in the units given
+        return False
+    time_axis = getattr(soni, 'time_axis', None)
+    if key in ('time', 'time_evo') and time_axis is not None:
+        return time_axis['tz']
+    return soni.sources.datetimes[key] if soni.sources.datetime_input(key) else False
+
+
 def _input_label(soni, key, name=None):
     """An axis label for a parameter's input data and transform function.
 
@@ -780,8 +803,8 @@ def _input_label(soni, key, name=None):
       label (:obj:`str`): the axis label
     """
     label = f'{name or display_name(key)} input'
-    if soni.sources.datetime_input(key):
-        tz = soni.sources.datetimes[key]
+    tz = _input_zone(soni, key)
+    if tz is not False:
         return label if tz is None else f'{label} [{tz}]'
     funcs = getattr(soni.sources, 'map_funcs', {}).get(key)
     return map_func_expression(funcs, var=label) or label
@@ -827,10 +850,12 @@ def _ticks(soni, key, extra=0):
       formatter (:obj:`matplotlib.ticker.Formatter` or :obj:`None`): for
       datetimes, otherwise :obj:`None` to leave the axis' own
     """
-    if key is None or not soni.sources.datetime_input(key):
+    tz = False if key is None else _input_zone(soni, key)
+    if tz is False:
         return MaxNLocator(nbins='auto', steps=TICK_STEPS,
                            min_n_ticks=MIN_TICKS + extra), None
-    tz = soni.sources.datetimes[key] or 'UTC'
+    # force non time-zoned datetimes to UTC by default
+    tz = tz or 'UTC'
     locator = AutoDateLocator(tz=tz, minticks=MIN_TICKS + extra, maxticks=7)
     return locator, _DateFormatter(locator, tz=tz, show_offset=False)
 

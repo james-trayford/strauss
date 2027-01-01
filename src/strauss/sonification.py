@@ -1222,7 +1222,8 @@ class Sonification:
             (or :obj:`'time_evo'`), after any mapping function, or the
             tick positions themselves, with those outside the time range
             dropped. For datetimes, a :obj:`datetime.timedelta` or number
-            of days, or datetimes. Chosen automatically if unspecified
+            of days, or datetimes. Chosen automatically if unspecified,
+            always as a fixed length of time
           duration (`optional`, :obj:`float`): length of each tick in
             seconds
           level (`optional`, :obj:`float` or :obj:`str`): tick volume
@@ -1239,7 +1240,8 @@ class Sonification:
             warnings.warn("'tick_vol' is deprecated, use 'level'.",
                           DeprecationWarning, stacklevel=2)
             level = tick_vol
-        increment = check_tick_settings(increment, duration, self._time_zone())
+        increment = check_tick_settings(increment, duration, self._time_zone(),
+                                        self._datetime_format())
         self.ticks = {'increment': increment, 'duration': duration,
                       'level': level, 'muted': False}
 
@@ -1249,6 +1251,12 @@ class Sonification:
         key = next((k for k in ('time', 'time_evo')
                     if self.sources.datetime_input(k)), None)
         return False if key is None else self.sources.datetimes[key]
+
+    def _datetime_format(self):
+        """ How time data given as strings of datetimes was interpreted, as
+        the keywords of :func:`strauss.datetimes.convert_one` """
+        formats = self.sources.datetime_formats
+        return next((formats[k] for k in ('time', 'time_evo') if k in formats), {})
 
     def mute_ticks(self, mute=True):
         """ Mute (or unmute) the ticks, keeping their settings
