@@ -89,6 +89,58 @@ def forward_back_loopsamp(s, start, end):
     return np.piecewise(s, [s < start, s >= start],
                         [lambda x: x, lambda x: end - abs((x-start)%(2*(delsamp)) - (delsamp))])
 
+def step_residual(u, dt):
+    """Difference between a band-limited step and a plain one.
+
+    A waveform that jumps from one sample to the next holds harmonics
+    above half the sample rate. They fold back as tones that are not
+    in the mapping. Adding this residual (the two-sample 'PolyBLEP')
+    rounds the jump off and makes those tones much quieter.
+
+    Args:
+      u (:obj:`ndarray`): cycles since the jump, in the range [0,1)
+      dt (:obj:`ndarray`): cycles per sample
+    Returns:
+      r (:obj:`ndarray`): values to add for an upward step from -1 to 1
+    """
+    r = np.zeros_like(u)
+    after = u < dt
+    x = u[after]/dt[after]
+    r[after] = 2*x - x*x - 1
+    before = u > 1 - dt
+    x = (u[before] - 1)/dt[before]
+    r[before] = x*x + 2*x + 1
+    return r
+
+def corner_residual(u, dt):
+    """The integral of :func:`step_residual`, for corners.
+
+    Args:
+      u (:obj:`ndarray`): cycles since the corner, in the range [0,1)
+      dt (:obj:`ndarray`): cycles per sample
+    Returns:
+      r (:obj:`ndarray`): values to add, to be scaled by the change of
+        slope in units of 2 per sample
+    """
+    r = np.zeros_like(u)
+    after = u < dt
+    r[after] = (1 - u[after]/dt[after])**3/3
+    before = u > 1 - dt
+    r[before] = (1 + (u[before] - 1)/dt[before])**3/3
+    return r
+
+def cycles_per_sample(cycles):
+    """Speed of an oscillator at each sample, at most half a cycle.
+
+    Args:
+      cycles (:obj:`ndarray`): phase at each sample in units of cycles
+    Returns:
+      dt (:obj:`ndarray`): cycles per sample
+    """
+    if cycles.size < 2:
+        return np.zeros_like(cycles)
+    return np.minimum(np.abs(np.gradient(cycles)), 0.5)
+
 class Generator:
     """Generic generator Class, defining common code for child classes
 
@@ -286,18 +338,8 @@ class Generator:
     def saw(self,s,f,p):
         """Sawtooth-wave oscillator
 
-        Args:
-          s (:obj:`array`-like): sample index
-          f (:obj:`float`): samples per cycle
-          p (:obj:`float` or :obj:`str`): if numerical, phase in units
-            of cycles, :obj:`'random'` indicates randomised.
-        Returns:
-          v (:obj:`array`-like): values for each sample
-        """
-        return (2*(s*f+p) +1) % 2 - 1
-    
-    def square(self,s,f,p):
-        """Square-wave oscillator
+        Note:
+          The jump is band-limited, see :func:`step_residual`
 
         Args:
           s (:obj:`array`-like): sample index
@@ -307,10 +349,33 @@ class Generator:
         Returns:
           v (:obj:`array`-like): values for each sample
         """
-        return np.sign(self.saw(s,f,p))
+        c = np.atleast_1d(np.asarray(s*f+p, dtype=float))
+        return (2*c + 1) % 2 - 1 - step_residual((c + 0.5) % 1, cycles_per_sample(c))
+    
+    def square(self,s,f,p):
+        """Square-wave oscillator
+
+        Note:
+          The jumps are band-limited, see :func:`step_residual`
+
+        Args:
+          s (:obj:`array`-like): sample index
+          f (:obj:`float`): samples per cycle
+          p (:obj:`float` or :obj:`str`): if numerical, phase in units
+            of cycles, :obj:`'random'` indicates randomised.
+        Returns:
+          v (:obj:`array`-like): values for each sample
+        """
+        c = np.atleast_1d(np.asarray(s*f+p, dtype=float))
+        dt = cycles_per_sample(c)
+        return (np.where(c % 1 < 0.5, 1., -1.) + step_residual(c % 1, dt)
+                - step_residual((c + 0.5) % 1, dt))
     
     def tri(self,s,f,p):
         """Triangle-wave oscillator
+
+        Note:
+          The corners are band-limited, see :func:`corner_residual`
 
         Args:
           s (:obj:`array`-like): sample index
@@ -320,7 +385,12 @@ class Generator:
         Returns:
           v (:obj:`array`-like): values for each sample
         """
-        return 1 - abs((4*(s*f+p) +1) % 4 - 2)
+        c = np.atleast_1d(np.asarray(s*f+p, dtype=float))
+        dt = cycles_per_sample(c)
+        return (1 - abs((4*c + 1) % 4 - 2)
+                + 4*dt*(corner_residual((c + 0.25) % 1, dt)
+                        - corner_residual((c - 0.25) % 1, dt)))
+
     def noise(self,s,f,p):
         """White noise oscillator
 
